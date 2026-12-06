@@ -86,3 +86,5 @@ python llama_client.py --self-check
 A tunnel that is still starting answers 502 and a server that is still loading
 answers 503; the client retries those once after two seconds before reporting an
 error.
+
+python llama_client.py --stream "this PR line is deliberately invalid"
