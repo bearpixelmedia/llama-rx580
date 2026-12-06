@@ -385,7 +385,8 @@ def self_check(client: Optional[LlamaClient] = None) -> bool:
     return True
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
+    """The command-line parser; check_examples.py checks the docs against it."""
     parser = argparse.ArgumentParser(
         description="Ask the local llama-server a question."
     )
@@ -403,6 +404,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         action="store_true",
         help="check that the model calls a tool and then answers with its result",
     )
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
 
     try:
