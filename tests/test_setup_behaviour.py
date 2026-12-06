@@ -14,11 +14,13 @@ wherever PowerShell is available and skips them, loudly, elsewhere.
 
 `WiringTest` guards the wiring rather than the script: a behaviour file that
 no runner names would pass here if it were listed, or be skipped everywhere if
-it were not, so it fails when a `tests/test-setup-*.ps1` file is missing from
-any one of the three runners.
+it were not. It fails when a `tests/test-setup-*.ps1` file is missing from any
+one of the three runners, and only counts a real run line, so an entry someone
+commented out does not hide a test that no longer runs.
 """
 
 import pathlib
+import re
 import shutil
 import subprocess
 import unittest
@@ -41,18 +43,33 @@ SCRIPTS = [
     )
 ]
 
-# The two other places a behaviour file has to be named, and the prefix each
-# one uses before the file name. SCRIPTS is the third and is checked directly.
+def code_lines(text):
+    """The shell or YAML lines of `text` that are not comments or blank."""
+    lines = []
+    for line in text.splitlines():
+        for index, char in enumerate(line):
+            if char == "#" and (index == 0 or line[index - 1] in " \t"):
+                line = line[:index]
+                break
+        if line.strip():
+            lines.append(line)
+    return "\n".join(lines)
+
+
+# The two other places a behaviour file has to be run, and the run line each
+# one uses for it. SCRIPTS is the third and is checked directly. Matching the
+# invocation, on a line that is not a comment, keeps a commented-out entry
+# from counting as wired.
 RUNNERS = (
     (
         "the pre-push hook",
         REPO / ".githooks" / "pre-push",
-        "tests/",
+        r"-File\s+tests/{file}(\s|$)",
     ),
     (
         "the Windows PowerShell 5.1 job",
         REPO / ".github" / "workflows" / "check-examples.yml",
-        "./tests/",
+        r"^\s*\./tests/{file}\s*$",
     ),
 )
 
@@ -80,8 +97,8 @@ class WiringTest(unittest.TestCase):
         self.assertTrue(files, "found no tests/test-setup-*.ps1 files to check")
 
         listed = {path.name for path in SCRIPTS}
-        runner_text = {
-            label: path.read_text(encoding="utf-8")
+        runner_code = {
+            label: code_lines(path.read_text(encoding="utf-8"))
             for label, path, _ in RUNNERS
         }
 
@@ -90,8 +107,12 @@ class WiringTest(unittest.TestCase):
             missing = []
             if name not in listed:
                 missing.append("SCRIPTS in tests/test_setup_behaviour.py")
-            for label, path, prefix in RUNNERS:
-                if f"{prefix}{name}" not in runner_text[label]:
+            for label, path, pattern in RUNNERS:
+                if not re.search(
+                    pattern.format(file=re.escape(name)),
+                    runner_code[label],
+                    re.MULTILINE,
+                ):
                     missing.append(f"{label} ({path.relative_to(REPO)})")
             if missing:
                 unrun.append(f"{name} is not run by " + ", ".join(missing))
