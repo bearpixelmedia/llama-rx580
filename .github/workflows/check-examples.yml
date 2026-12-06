@@ -1,9 +1,11 @@
 name: check-examples
 
-# Every push and pull request: a doc that shows a flag the client rejects
-# fails here, before a merge, instead of in someone's terminal.
+# Every push to main and every pull request: a doc that shows a flag the
+# client rejects fails here, before a merge, instead of in someone's terminal.
+# Scoping the push trigger keeps a pull request commit from running twice.
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:

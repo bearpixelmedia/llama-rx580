@@ -70,6 +70,10 @@ documented flag the client rejects fails there instead of in your terminal.
 `main` requires `check-examples` to pass before a pull request can merge, so a bad
 doc line blocks the merge rather than landing on `main`.
 
+Administrators are exempt from that rule: a direct push to `main` is accepted for
+an admin, and `check-examples` still runs on the pushed commit. To make it
+airtight, enable "Do not allow bypassing the above settings" on the rule.
+
 ## Exposing it
 
 The server requires the API key; keep it that way before opening a tunnel. For a
