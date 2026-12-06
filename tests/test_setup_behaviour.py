@@ -12,11 +12,12 @@ the fifth the refusals and failures of starting a llama-server. This module
 only puts the scripts in the suite, so `python -m unittest discover` covers them
 wherever PowerShell is available and skips them, loudly, elsewhere.
 
-`WiringTest` guards the wiring rather than the script: a behaviour file that
-no runner names would pass here if it were listed, or be skipped everywhere if
-it were not. It fails when a `tests/test-setup-*.ps1` file is missing from any
-one of the three runners, and only counts a real run line, so an entry someone
-commented out does not hide a test that no longer runs.
+`WiringTest` guards the wiring rather than the script, in both directions: a
+behaviour file that no runner names would pass here if it were listed, or be
+skipped everywhere if it were not, and a run line left behind by a deleted or
+renamed file keeps pointing at a test that is gone. It only counts a real run
+line, so an entry someone commented out does not hide a test that no longer
+runs.
 """
 
 import pathlib
@@ -57,19 +58,19 @@ def code_lines(text):
 
 
 # The two other places a behaviour file has to be run, and the run line each
-# one uses for it. SCRIPTS is the third and is checked directly. Matching the
-# invocation, on a line that is not a comment, keeps a commented-out entry
-# from counting as wired.
+# one uses for it, with the file name captured. SCRIPTS is the third and is
+# checked directly. Matching the invocation, on a line that is not a comment,
+# keeps a commented-out entry from counting as wired.
 RUNNERS = (
     (
         "the pre-push hook",
         REPO / ".githooks" / "pre-push",
-        r"-File\s+tests/{file}(\s|$)",
+        r"-File\s+tests/(test-setup-[\w.-]+\.ps1)(?:\s|$)",
     ),
     (
         "the Windows PowerShell 5.1 job",
         REPO / ".github" / "workflows" / "check-examples.yml",
-        r"^\s*\./tests/{file}\s*$",
+        r"^\s*\./tests/(test-setup-[\w.-]+\.ps1)\s*$",
     ),
 )
 
@@ -92,27 +93,33 @@ class SetupBehaviourTest(unittest.TestCase):
 
 
 class WiringTest(unittest.TestCase):
-    def test_every_behaviour_file_is_named_by_all_three_runners(self):
-        files = sorted(path.name for path in HERE.glob("test-setup-*.ps1"))
+    def wiring(self):
+        """The files on disk, the ones SCRIPTS lists, and what each runner runs."""
+        files = {path.name for path in HERE.glob("test-setup-*.ps1")}
         self.assertTrue(files, "found no tests/test-setup-*.ps1 files to check")
-
         listed = {path.name for path in SCRIPTS}
-        runner_code = {
-            label: code_lines(path.read_text(encoding="utf-8"))
-            for label, path, _ in RUNNERS
+        named = {
+            label: set(
+                re.findall(
+                    pattern,
+                    code_lines(path.read_text(encoding="utf-8")),
+                    re.MULTILINE,
+                )
+            )
+            for label, path, pattern in RUNNERS
         }
+        return files, listed, named
+
+    def test_every_behaviour_file_is_run_by_all_three_runners(self):
+        files, listed, named = self.wiring()
 
         unrun = []
-        for name in files:
+        for name in sorted(files):
             missing = []
             if name not in listed:
                 missing.append("SCRIPTS in tests/test_setup_behaviour.py")
-            for label, path, pattern in RUNNERS:
-                if not re.search(
-                    pattern.format(file=re.escape(name)),
-                    runner_code[label],
-                    re.MULTILINE,
-                ):
+            for label, path, _ in RUNNERS:
+                if name not in named[label]:
                     missing.append(f"{label} ({path.relative_to(REPO)})")
             if missing:
                 unrun.append(f"{name} is not run by " + ", ".join(missing))
@@ -121,6 +128,22 @@ class WiringTest(unittest.TestCase):
             self.fail(
                 "these behaviour test files have a runner that would never run "
                 "them:\n  " + "\n  ".join(unrun)
+            )
+
+    def test_no_runner_names_a_behaviour_file_that_is_gone(self):
+        files, listed, named = self.wiring()
+
+        stale = []
+        for label, path, _ in RUNNERS:
+            for name in sorted(named[label] - files):
+                stale.append(f"{name} ({label}, {path.relative_to(REPO)})")
+        for name in sorted(listed - files):
+            stale.append(f"{name} (SCRIPTS in tests/test_setup_behaviour.py)")
+
+        if stale:
+            self.fail(
+                "these behaviour test files are named but do not exist in "
+                "tests/:\n  " + "\n  ".join(stale)
             )
 
 
