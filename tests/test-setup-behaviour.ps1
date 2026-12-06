@@ -16,7 +16,8 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
 
-$setupScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts' 'llama-rx580.ps1'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$setupScript = Join-Path (Join-Path $repoRoot 'scripts') 'llama-rx580.ps1'
 
 $script:Cases = 0
 $script:Failures = 0
