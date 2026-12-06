@@ -131,6 +131,11 @@ Every push to `main` and every pull request runs the `check-examples` workflow:
   install and rewrites the stamp, and a matching tag with the binary missing
   reinstalls instead of trusting the stamp, with the download and the archive
   mocked;
+- `tests/test-setup-savefile.ps1` drives `Save-File`'s failure paths with a
+  fake curl that appends to `-o` the way `-C -` makes curl do: a partial
+  download is resumed with `-C -` and leaves only the finished file, a download
+  whose SHA-256 does not match is deleted along with its `.part`, and a matching
+  hash is moved into place;
 - `tests/test-setup-start.ps1` drives the refusals that run before anything
   starts: a live server for this model and port is handed back, one for another
   model or port throws with the `Stop-Process` command, and a port that already
@@ -140,7 +145,7 @@ Every push to `main` and every pull request runs the `check-examples` workflow:
   that exits before it is ready, one that never answers `/health` within
   `-StartupTimeout`, and one that answers `/health` but rejects the key file;
   `Start-Process` fails the case if a refusal ever reaches it;
-- all five run under `pwsh` 7 and Windows PowerShell 5.1;
+- all six run under `pwsh` 7 and Windows PowerShell 5.1;
 - `scripts/llama-rx580.ps1` must parse, with any error annotated at its line,
   under both `pwsh` 7 and the Windows PowerShell 5.1 the script declares;
 - every `-Flag` shown in this README or in the script's own `.EXAMPLE` blocks
