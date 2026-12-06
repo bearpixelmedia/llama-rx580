@@ -25,7 +25,8 @@
 
 .PARAMETER Root
   Install root. Default: %LOCALAPPDATA%\llama-rx580, so nothing large lands in
-  this repository.
+  this repository. Must be an ASCII path: llama-server cannot open the key file
+  from a path with non-ASCII characters.
 
 .EXAMPLE
   .\llama-rx580.ps1
@@ -131,6 +132,15 @@ function Read-JsonFile {
 function Write-JsonFile {
     param([string] $Path, $Value)
     $Value | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $Path -Encoding UTF8
+}
+
+function Assert-AsciiKeyPath {
+    # llama-server opens --api-key-file with a narrow std::ifstream, which cannot
+    # open a path with non-ASCII characters, so the server would fail at startup.
+    # Fail here instead, before anything large is downloaded.
+    if ($keyPath -match '[^\x00-\x7F]') {
+        throw ("llama-server cannot open its key file from a path with non-ASCII characters, and {0} has some. Pass -Root with an ASCII path, for example -Root 'C:\llama-rx580'." -f $keyPath)
+    }
 }
 
 # --- downloads --------------------------------------------------------------
@@ -464,48 +474,30 @@ function Protect-KeyFile {
 
 function Save-ApiKey {
     # llama-server reads --api-key-file line by line, verbatim, so the file must
-    # hold exactly these bytes: no BOM, no CRLF, no stray whitespace. Rewrite it
-    # whenever it differs from the key in use, and say whether it was written.
+    # hold exactly these bytes: no BOM, no CRLF, no stray whitespace. Writing it
+    # every run is cheap for a 64-character key.
     param([string] $Key)
 
     $utf8 = New-Object System.Text.UTF8Encoding($false)
-    $wanted = $utf8.GetBytes($Key)
-
-    if (Test-Path -LiteralPath $keyPath) {
-        $current = [IO.File]::ReadAllBytes($keyPath)
-        if ($current.Length -eq $wanted.Length) {
-            $same = $true
-            for ($i = 0; $i -lt $wanted.Length; $i++) {
-                if ($current[$i] -ne $wanted[$i]) { $same = $false; break }
-            }
-            if ($same) { return $false }
-        }
-    }
-
-    [IO.File]::WriteAllBytes($keyPath, $wanted)
+    [IO.File]::WriteAllBytes($keyPath, $utf8.GetBytes($Key))
     Protect-KeyFile
-    return $true
 }
 
 function Get-ApiKey {
     if (-not [string]::IsNullOrWhiteSpace($ApiKey)) {
         $fromParameter = $ApiKey.Trim()
-        if (Save-ApiKey -Key $fromParameter) {
-            Write-Note ("wrote the -ApiKey value to {0}" -f $keyPath)
-        }
+        Save-ApiKey -Key $fromParameter
         return $fromParameter
     }
     if (-not [string]::IsNullOrWhiteSpace($env:LLAMA_API_KEY)) {
         $fromEnvironment = $env:LLAMA_API_KEY.Trim()
-        if (Save-ApiKey -Key $fromEnvironment) {
-            Write-Note ("wrote the LLAMA_API_KEY value to {0}" -f $keyPath)
-        }
+        Save-ApiKey -Key $fromEnvironment
         return $fromEnvironment
     }
     if (Test-Path -LiteralPath $keyPath) {
         $existing = (Get-Content -LiteralPath $keyPath -Raw).Trim()
         if (-not [string]::IsNullOrEmpty($existing)) {
-            Save-ApiKey -Key $existing | Out-Null
+            Save-ApiKey -Key $existing
             return $existing
         }
     }
@@ -519,7 +511,7 @@ function Get-ApiKey {
     }
     $key = -join ($bytes | ForEach-Object { $_.ToString('x2') })
 
-    Save-ApiKey -Key $key | Out-Null
+    Save-ApiKey -Key $key
 
     Write-Step 'generated a new API key'
     Write-Note ("stored in {0}" -f $keyPath)
@@ -687,6 +679,8 @@ if ($null -ne $live) {
 if (-not (Test-WindowsHost)) {
     throw 'This script targets Windows: the RX 580 setup it installs is the Windows Vulkan build. On Linux, Mesa RADV works too, but use the ubuntu-vulkan tarball and tar instead of Expand-Archive.'
 }
+
+Assert-AsciiKeyPath
 
 foreach ($directory in @($rootPath, $binDir, $modelsDir, $logDir, $tmpDir)) {
     if (-not (Test-Path -LiteralPath $directory)) {
