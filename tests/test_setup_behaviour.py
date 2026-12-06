@@ -6,8 +6,9 @@
 The PowerShell scripts do the real work: one drives the setup script's header
 parsing, download checks and keep-or-redownload decision with a fake curl,
 another its do-nothing decision for a server that is already healthy, the
-third which llama.cpp release it installs, with the GitHub API mocked, and the
-fourth the refusals that stop it starting a second llama-server. This module
+third which llama.cpp release it installs, with the GitHub API mocked, the
+fourth whether that install is kept or replaced, with the download mocked, and
+the fifth the refusals and failures of starting a llama-server. This module
 only puts the scripts in the suite, so `python -m unittest discover` covers them
 wherever PowerShell is available and skips them, loudly, elsewhere.
 """
@@ -28,6 +29,7 @@ SCRIPTS = [
         "test-setup-behaviour.ps1",
         "test-setup-healthy.ps1",
         "test-setup-release.ps1",
+        "test-setup-install.ps1",
         "test-setup-start.ps1",
     )
 ]

@@ -125,6 +125,12 @@ Every push to `main` and every pull request runs the `check-examples` workflow:
   installs: the first of the 20 newest that actually ships a Windows Vulkan
   zip, a throw when none of them does, and a `-Version` that throws when that
   tag has no Windows Vulkan build instead of falling back to a newer one;
+- `tests/test-setup-install.ps1` drives whether that release is installed at
+  all: a `release.json` naming the chosen tag with `llama-server.exe` in place
+  downloads nothing and leaves the stamp alone, another tag replaces the
+  install and rewrites the stamp, and a matching tag with the binary missing
+  reinstalls instead of trusting the stamp, with the download and the archive
+  mocked;
 - `tests/test-setup-start.ps1` drives the refusals that run before anything
   starts: a live server for this model and port is handed back, one for another
   model or port throws with the `Stop-Process` command, and a port that already
@@ -134,7 +140,7 @@ Every push to `main` and every pull request runs the `check-examples` workflow:
   that exits before it is ready, one that never answers `/health` within
   `-StartupTimeout`, and one that answers `/health` but rejects the key file;
   `Start-Process` fails the case if a refusal ever reaches it;
-- all four run under `pwsh` 7 and Windows PowerShell 5.1;
+- all five run under `pwsh` 7 and Windows PowerShell 5.1;
 - `scripts/llama-rx580.ps1` must parse, with any error annotated at its line,
   under both `pwsh` 7 and the Windows PowerShell 5.1 the script declares;
 - every `-Flag` shown in this README or in the script's own `.EXAMPLE` blocks
