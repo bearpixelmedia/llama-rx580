@@ -1,2 +1,82 @@
 # llama-rx580
-llama.cpp Vulkan setup for an AMD RX 580 (gfx803) plus an OpenAI-compatible tool-calling client
+
+Running Qwen3 8B (Q4_K_M) on an 8 GB AMD RX 580 (Polaris / gfx803) with the
+llama.cpp Vulkan build, plus a small client that talks to it and lets the model
+call tools.
+
+ROCm dropped gfx803, and Ollama / LM Studio fall back to the CPU on Windows, so
+the Vulkan backend is the working path. `scripts/llama-rx580.ps1` installs it.
+
+## Setup
+
+From the repository root, in PowerShell:
+
+```powershell
+.\scripts\llama-rx580.ps1
+```
+
+The script is safe to re-run. Every step checks before it acts:
+
+- downloads the llama.cpp Vulkan build only when a newer build exists;
+- verifies the model against Hugging Face's SHA-256, not just its size, and
+  resumes a partial download;
+- generates the API key once, saves it to `api-key.txt`, and reuses it after;
+- does nothing at all while llama-server is already healthy for this model.
+
+It installs to `%LOCALAPPDATA%\llama-rx580` by default and starts
+`llama-server` on `127.0.0.1:8080` with an 8192 token context, `--jinja`, and
+the generated API key. Useful parameters:
+
+```powershell
+.\scripts\llama-rx580.ps1 -Port 8081          # different port
+.\scripts\llama-rx580.ps1 -Context 16384       # more context; the 8B needs ~8 GiB total, which does not fit 8 GB
+.\scripts\llama-rx580.ps1 -BindAddress 0.0.0.0 # also reachable on the LAN
+```
+
+To stop the server, use the PID printed by the script (it is also stored in
+`server.json` in the install root): `Stop-Process -Id <pid>`.
+
+## Client
+
+`llama_client.py` is standard library only. It reads its configuration from the
+environment:
+
+```powershell
+$env:LLAMA_BASE_URL = "http://127.0.0.1:8080/v1"   # default
+$env:LLAMA_API_KEY  = (Get-Content "$env:LOCALAPPDATA\llama-rx580\api-key.txt" -Raw)
+$env:LLAMA_MODEL    = "llama-rx580"               # optional; the server's alias
+```
+
+Then:
+
+```powershell
+python llama_client.py "explain what a ring buffer is"
+python llama_client.py --no-stream "count to five"   # wait for the whole reply
+python llama_client.py --models
+python llama_client.py --self-check
+```
+
+`--self-check` asks the model to call a `get_weather` tool and then answer with
+its result. It needs `--jinja` (the setup script passes it) and a model whose
+chat template supports tools, as Qwen3 does. Without a tool call it prints a hint
+and exits non-zero.
+
+## Exposing it
+
+The server requires the API key; keep it that way before opening a tunnel. For a
+temporary public URL:
+
+```powershell
+cloudflared tunnel --url http://127.0.0.1:8080
+```
+
+Then point the client at the printed `https://…` URL:
+
+```powershell
+$env:LLAMA_BASE_URL = "https://<the-tunnel-host>"
+python llama_client.py --self-check
+```
+
+A tunnel that is still starting answers 502 and a server that is still loading
+answers 503; the client retries those once after two seconds before reporting an
+error.
