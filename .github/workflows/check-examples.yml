@@ -22,7 +22,8 @@ jobs:
 
       # The client's parsing helpers have no server to exercise them, so they are
       # covered directly: base-URL normalisation, tool-call extraction and the
-      # SSE frame splitter.
+      # SSE frame splitter. The same run drives the setup script's download and
+      # verify tests under pwsh, through tests/test_setup_behaviour.py.
       - name: Run the client unit tests
         run: python -m unittest discover -s tests -v
 
@@ -48,3 +49,9 @@ jobs:
         run: |
           $PSVersionTable.PSVersion.ToString()
           ./scripts/check-setup.ps1
+
+      # The setup script's helpers are plain PowerShell 5.1 code too, so run
+      # the behavioural tests here rather than only under pwsh on Linux.
+      - name: Run the setup script's download and verify tests
+        shell: powershell
+        run: ./tests/test-setup-behaviour.ps1

@@ -113,6 +113,10 @@ Every push to `main` and every pull request runs the `check-examples` workflow:
   the command line's wiring, every `--self-check` message against a fake
   client, and each guard script's exit 1 on a documented flag nothing declares
   (the PowerShell one is skipped where PowerShell is not installed);
+- `tests/test-setup-behaviour.ps1` drives the setup script's own header
+  parsing, size and SHA-256 checks and keep-or-redownload decision with a fake
+  `curl` and a temporary install root, under `pwsh` 7 and Windows PowerShell
+  5.1, so none of it needs a download or a server;
 - `scripts/llama-rx580.ps1` must parse, with any error annotated at its line,
   under both `pwsh` 7 and the Windows PowerShell 5.1 the script declares;
 - every `-Flag` shown in this README or in the script's own `.EXAMPLE` blocks
