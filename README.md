@@ -119,8 +119,13 @@ Every push to `main` and every pull request runs the `check-examples` workflow:
   its healthy-server check (the one that does nothing when the model, context,
   GPU layers and bind address already match, and says what differs when they do
   not) and its decision that a stored server only counts while its pid exists
-  and its port answers `/health`, under `pwsh` 7 and Windows PowerShell 5.1, so
-  none of it needs a download or a server;
+  and its port answers `/health`, with the GitHub API mocked, so none of it
+  needs a download or a server;
+- `tests/test-setup-release.ps1` drives which llama.cpp release the run
+  installs: the first of the 20 newest that actually ships a Windows Vulkan
+  zip, a throw when none of them does, and a `-Version` that throws when that
+  tag has no Windows Vulkan build instead of falling back to a newer one;
+- all three run under `pwsh` 7 and Windows PowerShell 5.1;
 - `scripts/llama-rx580.ps1` must parse, with any error annotated at its line,
   under both `pwsh` 7 and the Windows PowerShell 5.1 the script declares;
 - every `-Flag` shown in this README or in the script's own `.EXAMPLE` blocks

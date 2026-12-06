@@ -36,6 +36,7 @@ if [ -n "$ps" ]; then
   "$ps" -NoProfile -File scripts/check-setup.ps1 || exit $?
   "$ps" -NoProfile -File tests/test-setup-behaviour.ps1 || exit $?
   "$ps" -NoProfile -File tests/test-setup-healthy.ps1 || exit $?
+  "$ps" -NoProfile -File tests/test-setup-release.ps1 || exit $?
 else
   echo 'pre-push: pwsh and powershell were not found, so scripts/check-setup.ps1 and the setup-script behaviour tests did not run (CI still runs them).' >&2
 fi

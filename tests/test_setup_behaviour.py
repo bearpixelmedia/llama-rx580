@@ -4,10 +4,11 @@
     python -m unittest discover -s tests -v
 
 The PowerShell scripts do the real work: one drives the setup script's header
-parsing, download checks and keep-or-redownload decision with a fake curl, the
-other its do-nothing decision for a server that is already healthy. This module
-only puts both scripts in the suite, so `python -m unittest discover` covers
-them wherever PowerShell is available and skips them, loudly, elsewhere.
+parsing, download checks and keep-or-redownload decision with a fake curl,
+another its do-nothing decision for a server that is already healthy, and the
+third which llama.cpp release it installs, with the GitHub API mocked. This
+module only puts the scripts in the suite, so `python -m unittest discover`
+covers them wherever PowerShell is available and skips them, loudly, elsewhere.
 """
 
 import pathlib
@@ -22,7 +23,11 @@ POWERSHELL = (
 )
 SCRIPTS = [
     pathlib.Path(__file__).resolve().parent / name
-    for name in ("test-setup-behaviour.ps1", "test-setup-healthy.ps1")
+    for name in (
+        "test-setup-behaviour.ps1",
+        "test-setup-healthy.ps1",
+        "test-setup-release.ps1",
+    )
 ]
 
 

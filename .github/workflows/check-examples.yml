@@ -57,3 +57,4 @@ jobs:
         run: |
           ./tests/test-setup-behaviour.ps1
           ./tests/test-setup-healthy.ps1
+          ./tests/test-setup-release.ps1
