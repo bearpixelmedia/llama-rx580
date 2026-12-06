@@ -12,9 +12,9 @@
 # Past those it builds the server's command line, and the tests pin that string
 # exactly, including the quoting of a model path with a space, because a wrong
 # flag starts a server with the wrong settings. A server that exits before it is
-# ready, or one that never answers /health within -StartupTimeout, fails the run
-# with the log tail and leaves no server.json behind: a half-started server must
-# never be recorded as live.
+# ready, one that never answers /health within -StartupTimeout, or one that answers
+# /health but rejects the key file fails the run and leaves no server.json behind:
+# a half-started server must never be recorded as live.
 #
 # The server, the process, the clock and the health lookups are mocks, and
 # Start-Process fails the case if a refusal ever reaches it. Run directly, or
@@ -311,6 +311,33 @@ Test-Case 'Start-LlamaServer fails with the log tail when the server exits befor
         Assert-Equal 0 $script:StopIds.Count 'stopped processes, since it had already exited'
         Assert-Equal $false (Test-Path -LiteralPath $statePath) 'server.json'
         Assert-Match ($script:Notes -join ' ') 'pid 6161' 'the pid, reported before the wait'
+    } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'Start-LlamaServer stops and rejects a server that answers /health but not the key' {
+    $root = New-TestRoot
+    try {
+        . $loadSetup -Path $setupScript -Root $root
+        # The port is clear and the server answers /health, but the key file is
+        # refused, so a 200 on /health alone must not count as ready.
+        . $startMocks -HealthPlan @($false, $true) -KeyAccepted $false
+        $script:Started = New-StartedProcess -Id 8181
+        New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+
+        $message = ''
+        try {
+            Start-LlamaServer -Key 'secret'
+        } catch {
+            $message = $_.Exception.Message
+        }
+
+        Assert-Match $message 'started on port 8080 but rejects the key from' 'the rejected-key message'
+        Assert-Match $message 'answered 401, so the server was stopped' 'the 401 and the stop in the message'
+        Assert-Equal 1 $script:CheckedKeys.Count 'key checks'
+        Assert-Equal 'secret' $script:CheckedKeys[0] 'the key the server was asked to accept'
+        Assert-Equal 1 $script:StopIds.Count 'stopped processes'
+        Assert-Equal 8181 $script:StopIds[0] 'stopped pid'
+        Assert-Equal $false (Test-Path -LiteralPath $statePath) 'server.json'
     } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
