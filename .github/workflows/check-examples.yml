@@ -20,6 +20,12 @@ jobs:
       - name: Parse every documented example
         run: python check_examples.py
 
+      # The client's parsing helpers have no server to exercise them, so they are
+      # covered directly: base-URL normalisation, tool-call extraction and the
+      # SSE frame splitter.
+      - name: Run the client unit tests
+        run: python -m unittest discover -s tests -v
+
       # The setup script only ever runs on the user's PC, so a syntax error in it
       # would first show up mid-install, after a pull. Parse it here, and check
       # that every -Flag the README and its own .EXAMPLE blocks document is a

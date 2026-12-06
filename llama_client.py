@@ -48,7 +48,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 DEFAULT_BASE_URL = "http://127.0.0.1:8080/v1"
 DEFAULT_TIMEOUT = 600.0
@@ -114,6 +114,33 @@ def tool_calls(
             arguments = raw
         calls.append((call.get("id"), function.get("name"), arguments))
     return calls
+
+
+def stream_pieces(lines: Iterable[Any]) -> Iterator[str]:
+    """The text pieces in a streamed reply's ``data:`` lines.
+
+    Blank lines and comments are ignored, ``[DONE]`` ends the reply, and a frame
+    that is not JSON is skipped rather than failing the whole stream.
+    """
+    for raw_line in lines:
+        if isinstance(raw_line, bytes):
+            line = raw_line.decode("utf-8", "replace")
+        else:
+            line = str(raw_line)
+        line = line.strip()
+        if not line.startswith("data:"):
+            continue
+        chunk = line[len("data:"):].strip()
+        if chunk == "[DONE]":
+            return
+        try:
+            event = json.loads(chunk)
+        except ValueError:
+            continue
+        for choice in event.get("choices") or []:
+            piece = (choice.get("delta") or {}).get("content")
+            if piece:
+                yield piece
 
 
 class LlamaClient:
@@ -268,21 +295,8 @@ class LlamaClient:
         payload = self._body(messages, temperature, max_tokens, model, stream=True)
         response = self._open("/chat/completions", payload, True)
         try:
-            for raw_line in response:
-                line = raw_line.decode("utf-8", "replace").strip()
-                if not line.startswith("data:"):
-                    continue
-                chunk = line[len("data:"):].strip()
-                if chunk == "[DONE]":
-                    return
-                try:
-                    event = json.loads(chunk)
-                except ValueError:
-                    continue
-                for choice in event.get("choices") or []:
-                    piece = (choice.get("delta") or {}).get("content")
-                    if piece:
-                        yield piece
+            for piece in stream_pieces(response):
+                yield piece
         finally:
             response.close()
 

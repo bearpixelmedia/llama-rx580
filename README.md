@@ -109,6 +109,8 @@ Every push to `main` and every pull request runs the `check-examples` workflow:
 
 - every `python llama_client.py ...` example here and in the client's docstring
   goes through the client's real parser;
+- `python -m unittest discover -s tests` covers the client's pure helpers:
+  base-URL normalisation, tool-call extraction and the SSE frame splitter;
 - `scripts/llama-rx580.ps1` must parse, with any error annotated at its line;
 - every `-Flag` shown in this README or in the script's own `.EXAMPLE` blocks
   must be a parameter of the script.
