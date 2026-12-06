@@ -10,4 +10,8 @@
 if command -v python >/dev/null 2>&1; then
   exec python check_examples.py
 fi
-exec python3 check_examples.py
+if command -v python3 >/dev/null 2>&1; then
+  exec python3 check_examples.py
+fi
+echo 'pre-push: python was not found, so check_examples.py did not run; push with git push --no-verify to skip this check.' >&2
+exit 1
