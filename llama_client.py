@@ -14,7 +14,7 @@ loading, is retried once after a short delay before it is reported.
 Standard library only, so there is nothing to install:
 
     python llama_client.py "explain what a ring buffer is"
-    python llama_client.py --stream "count to five"
+    python llama_client.py --no-stream "count to five"
     python llama_client.py --models
     python llama_client.py --self-check
 
