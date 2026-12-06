@@ -10,7 +10,9 @@
     * the llama.cpp Vulkan build is downloaded only when a newer build exists;
     * the model is checked against Hugging Face's SHA-256 (x-linked-etag), not
       just its size, and a partial download resumes instead of restarting;
-    * the API key is generated once, saved to api-key.txt, and reused after;
+    * the API key is generated once, saved to api-key.txt, and reused after, and
+      llama-server reads it with --api-key-file, so it never shows up in the
+      process list;
     * the server is not started twice: if it is already healthy for this model,
       the script does nothing.
 
@@ -460,16 +462,52 @@ function Protect-KeyFile {
     }
 }
 
+function Save-ApiKey {
+    # llama-server reads --api-key-file line by line, verbatim, so the file must
+    # hold exactly these bytes: no BOM, no CRLF, no stray whitespace. Rewrite it
+    # whenever it differs from the key in use, and say whether it was written.
+    param([string] $Key)
+
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $wanted = $utf8.GetBytes($Key)
+
+    if (Test-Path -LiteralPath $keyPath) {
+        $current = [IO.File]::ReadAllBytes($keyPath)
+        if ($current.Length -eq $wanted.Length) {
+            $same = $true
+            for ($i = 0; $i -lt $wanted.Length; $i++) {
+                if ($current[$i] -ne $wanted[$i]) { $same = $false; break }
+            }
+            if ($same) { return $false }
+        }
+    }
+
+    [IO.File]::WriteAllBytes($keyPath, $wanted)
+    Protect-KeyFile
+    return $true
+}
+
 function Get-ApiKey {
     if (-not [string]::IsNullOrWhiteSpace($ApiKey)) {
-        return $ApiKey.Trim()
+        $fromParameter = $ApiKey.Trim()
+        if (Save-ApiKey -Key $fromParameter) {
+            Write-Note ("wrote the -ApiKey value to {0}" -f $keyPath)
+        }
+        return $fromParameter
     }
     if (-not [string]::IsNullOrWhiteSpace($env:LLAMA_API_KEY)) {
-        return $env:LLAMA_API_KEY.Trim()
+        $fromEnvironment = $env:LLAMA_API_KEY.Trim()
+        if (Save-ApiKey -Key $fromEnvironment) {
+            Write-Note ("wrote the LLAMA_API_KEY value to {0}" -f $keyPath)
+        }
+        return $fromEnvironment
     }
     if (Test-Path -LiteralPath $keyPath) {
         $existing = (Get-Content -LiteralPath $keyPath -Raw).Trim()
-        if (-not [string]::IsNullOrEmpty($existing)) { return $existing }
+        if (-not [string]::IsNullOrEmpty($existing)) {
+            Save-ApiKey -Key $existing | Out-Null
+            return $existing
+        }
     }
 
     $bytes = New-Object 'byte[]' 32
@@ -481,8 +519,7 @@ function Get-ApiKey {
     }
     $key = -join ($bytes | ForEach-Object { $_.ToString('x2') })
 
-    Set-Content -LiteralPath $keyPath -Value $key -Encoding ASCII -NoNewline
-    Protect-KeyFile
+    Save-ApiKey -Key $key | Out-Null
 
     Write-Step 'generated a new API key'
     Write-Note ("stored in {0}" -f $keyPath)
@@ -539,8 +576,6 @@ function Get-LogTail {
 }
 
 function Start-LlamaServer {
-    param([string] $Key)
-
     $live = Get-LiveServer
     if ($null -ne $live) {
         $liveModel = [string] (Get-Prop $live 'model' '')
@@ -565,7 +600,7 @@ function Start-LlamaServer {
         '--alias', 'llama-rx580',
         '-ngl', "$GpuLayers",
         '-c', "$Context",
-        '--api-key', (Quote-Argument $Key),
+        '--api-key-file', (Quote-Argument $keyPath),
         '--jinja'
     ) -join ' '
 
@@ -593,6 +628,7 @@ function Start-LlamaServer {
                 baseUrl   = ("http://127.0.0.1:{0}" -f $Port)
                 model     = $modelPath
                 keyPath   = $keyPath
+                keySource = 'file'
                 startedAt = (Get-Date).ToString('o')
             }
             Write-JsonFile -Path $statePath -Value $state
@@ -640,6 +676,9 @@ if ($null -ne $live) {
     if ($liveModel -eq $modelPath -and $livePort -eq $Port) {
         Write-Step 'llama-server is already running for this model'
         Write-Note ("pid {0}, port {1}; nothing to install, download or verify" -f [int] (Get-Prop $live 'pid' 0), $livePort)
+        if ((Get-Prop $live 'keySource' '') -ne 'file') {
+            Write-Note 'this server was started with the key on its command line; stop it (Stop-Process -Id <pid>) and re-run to start it with --api-key-file'
+        }
         Show-Summary -ServerState $live
         return
     }
@@ -658,7 +697,8 @@ foreach ($directory in @($rootPath, $binDir, $modelsDir, $logDir, $tmpDir)) {
 $release = Get-VulkanRelease
 Install-LlamaCpp -Release $release
 Install-Model
-$key = Get-ApiKey
-$serverState = Start-LlamaServer -Key $key
+# Leaves the key in api-key.txt, which is the only place llama-server reads it from.
+Get-ApiKey | Out-Null
+$serverState = Start-LlamaServer
 
 Show-Summary -ServerState $serverState

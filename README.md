@@ -27,7 +27,9 @@ The script is safe to re-run. Every step checks before it acts:
 
 It installs to `%LOCALAPPDATA%\llama-rx580` by default and starts
 `llama-server` on `127.0.0.1:8080` with an 8192 token context, `--jinja`, and
-the generated API key. Useful parameters:
+the generated API key, which the server reads from `api-key.txt` through
+`--api-key-file`, so the key does not appear in the process list. Useful
+parameters:
 
 ```powershell
 .\scripts\llama-rx580.ps1 -Port 8081          # different port
