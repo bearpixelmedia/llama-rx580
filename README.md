@@ -19,11 +19,14 @@ From the repository root, in PowerShell:
 
 The script is safe to re-run. Every step checks before it acts:
 
-- downloads the llama.cpp Vulkan build only when a newer build exists;
+- downloads the llama.cpp Vulkan build only when a newer build exists, and
+  checks it against the release's SHA-256 when GitHub publishes one;
 - verifies the model against Hugging Face's SHA-256, not just its size, and
   resumes a partial download;
-- generates the API key once, saves it to `api-key.txt`, and reuses it after;
-- does nothing at all while llama-server is already healthy for this model.
+- generates the API key once, saves it to `api-key.txt`, has llama-server read it
+  from there, and confirms the server accepts it before reporting success;
+- does nothing at all while llama-server is already healthy for this model and
+  accepts the key.
 
 It installs to `%LOCALAPPDATA%\llama-rx580` by default and starts
 `llama-server` on `127.0.0.1:8080` with an 8192 token context, `--jinja`, and

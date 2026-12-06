@@ -7,14 +7,17 @@
 .DESCRIPTION
   Safe to re-run. Every step checks before it acts:
 
-    * the llama.cpp Vulkan build is downloaded only when a newer build exists;
+    * the llama.cpp Vulkan build is downloaded only when a newer build exists,
+      and is checked against the release's SHA-256 when GitHub publishes one;
     * the model is checked against Hugging Face's SHA-256 (x-linked-etag), not
       just its size, and a partial download resumes instead of restarting;
     * the API key is generated once, saved to api-key.txt, and reused after, and
       llama-server reads it with --api-key-file, so it never shows up in the
       process list;
-    * the server is not started twice: if it is already healthy for this model,
-      the script does nothing.
+    * the key is confirmed at startup: a missing or stale key fails here, not in
+      every client that would otherwise get 401;
+    * the server is not started twice: if it is already healthy for this model
+      and accepts the key, the script does nothing.
 
   ROCm is not an option here (gfx803 was dropped), and Ollama / LM Studio fall
   back to the CPU on Windows. The Vulkan backend is the working path.
@@ -316,11 +319,20 @@ function ConvertTo-Release {
 
     if ($null -eq $asset) { return $null }
 
+    # GitHub publishes "sha256:<hex>" for assets it has digested; older assets
+    # have no digest, and then only the size can be checked.
+    $digest = [string] (Get-Prop $asset 'digest' '')
+    $sha256 = ''
+    if ($digest -match '^sha256:([0-9a-fA-F]{64})$') {
+        $sha256 = $matches[1].ToLowerInvariant()
+    }
+
     return [pscustomobject]@{
         Tag       = [string] $Release.tag_name
         AssetName = [string] $asset.name
         Url       = [string] $asset.browser_download_url
         Size      = [int64] $asset.size
+        Sha256    = $sha256
     }
 }
 
@@ -373,10 +385,18 @@ function Install-LlamaCpp {
     $zipReady = (Test-Path -LiteralPath $zipPath) -and
         ((Get-Item -LiteralPath $zipPath).Length -eq $Release.Size)
 
+    if ($zipReady -and -not [string]::IsNullOrWhiteSpace($Release.Sha256)) {
+        Write-Note 'checking the zip already in tmp against the release digest'
+        if ((Get-FileSha256 -Path $zipPath) -ne $Release.Sha256) {
+            Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+            $zipReady = $false
+        }
+    }
+
     if ($zipReady) {
         Write-Note 'using the zip already in tmp'
     } else {
-        Save-File -Uri $Release.Url -Path $zipPath -ExpectedSize $Release.Size
+        Save-File -Uri $Release.Url -Path $zipPath -ExpectedSize $Release.Size -ExpectedSha256 $Release.Sha256
     }
 
     if (Test-Path -LiteralPath $extractDir) {
@@ -535,6 +555,23 @@ function Test-Health {
     }
 }
 
+function Test-ApiKey {
+    param([int] $TargetPort, [string] $Key)
+
+    # /health is public, so a 200 proves the process is up, not that it took the
+    # key. One authenticated request does; a 401 makes Invoke-WebRequest throw.
+    $splat = @{}
+    if ($PSVersionTable.PSVersion.Major -le 5) { $splat['UseBasicParsing'] = $true }
+    $headers = @{ Authorization = "Bearer $Key" }
+
+    try {
+        $response = Invoke-WebRequest @splat -Uri ("http://127.0.0.1:{0}/v1/models" -f $TargetPort) -Headers $headers -TimeoutSec 10
+        return ($response.StatusCode -eq 200)
+    } catch {
+        return $false
+    }
+}
+
 function Get-LiveServer {
     $state = Read-JsonFile -Path $statePath
     if ($null -eq $state) { return $null }
@@ -568,6 +605,8 @@ function Get-LogTail {
 }
 
 function Start-LlamaServer {
+    param([string] $Key)
+
     $live = Get-LiveServer
     if ($null -ne $live) {
         $liveModel = [string] (Get-Prop $live 'model' '')
@@ -614,6 +653,10 @@ function Start-LlamaServer {
         }
 
         if (Test-Health -TargetPort $Port) {
+            if (-not (Test-ApiKey -TargetPort $Port -Key $Key)) {
+                Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+                throw ("llama-server started on port {0} but rejects the key from {1}: a request with it answered 401, so the server was stopped. Check that file and re-run." -f $Port, $keyPath)
+            }
             $state = [pscustomobject]@{
                 pid       = $process.Id
                 port      = $Port
@@ -671,6 +714,13 @@ if ($null -ne $live) {
         if ((Get-Prop $live 'keySource' '') -ne 'file') {
             Write-Note 'this server was started with the key on its command line; stop it (Stop-Process -Id <pid>) and re-run to start it with --api-key-file'
         }
+        $fileKey = ''
+        if (Test-Path -LiteralPath $keyPath) {
+            $fileKey = (Get-Content -LiteralPath $keyPath -Raw).Trim()
+        }
+        if ([string]::IsNullOrEmpty($fileKey) -or -not (Test-ApiKey -TargetPort $livePort -Key $fileKey)) {
+            throw ("llama-server (pid {0}) is running on port {1} but does not accept the key in {2}. Stop it (Stop-Process -Id {0}) and re-run so it starts with the current key." -f [int] (Get-Prop $live 'pid' 0), $livePort, $keyPath)
+        }
         Show-Summary -ServerState $live
         return
     }
@@ -691,8 +741,8 @@ foreach ($directory in @($rootPath, $binDir, $modelsDir, $logDir, $tmpDir)) {
 $release = Get-VulkanRelease
 Install-LlamaCpp -Release $release
 Install-Model
-# Leaves the key in api-key.txt, which is the only place llama-server reads it from.
-Get-ApiKey | Out-Null
-$serverState = Start-LlamaServer
+# Writes the key to api-key.txt, which is the only place llama-server reads it from.
+$key = Get-ApiKey
+$serverState = Start-LlamaServer -Key $key
 
 Show-Summary -ServerState $serverState
