@@ -191,8 +191,10 @@ class LlamaClient:
                 hint = " (check LLAMA_API_KEY)" if error.code in (401, 403) else ""
                 suffix = ""
                 if error.code in RETRY_STATUS_CODES:
-                    suffix = " (retried once after {:g} s; a tunnel that is "
-                    "starting looks like this)".format(RETRY_DELAY_SECONDS)
+                    suffix = (
+                        " (retried once after {:g} s; a tunnel that is "
+                        "starting looks like this)"
+                    ).format(RETRY_DELAY_SECONDS)
 
                 raise LlamaError("{} {}{}: {}{}".format(error.code, url, hint, body, suffix)) from None
             except urllib.error.URLError as error:

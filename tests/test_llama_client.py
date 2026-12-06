@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
-"""Unit tests for the pure helpers in llama_client.py.
+"""Unit tests for llama_client.py's helpers and request errors.
 
     python -m unittest discover -s tests -v
 
 No server and no network: base-URL normalisation, tool-call extraction and the
-SSE frame splitter are all pure functions, so they can be checked directly.
+SSE frame splitter are pure functions, and the request error paths run against
+a fake opener, so everything here is checked without a llama-server.
 """
 
+import io
 import unittest
+import urllib.error
+from unittest import mock
 
 from llama_client import (
     DEFAULT_BASE_URL,
+    RETRY_DELAY_SECONDS,
     LlamaClient,
+    LlamaError,
     normalize_base_url,
     stream_pieces,
     tool_calls,
@@ -211,6 +217,94 @@ class StreamChatTest(unittest.TestCase):
         self.assertIs(seen["stream"], True)
         self.assertIs(seen["payload"]["stream"], True)
         self.assertTrue(response.closed)
+
+
+def _http_error(code, body=""):
+    """An HTTPError carrying a readable body, as urlopen raises it."""
+    return urllib.error.HTTPError(
+        "http://127.0.0.1:8080/v1/chat/completions",
+        code,
+        "error",
+        None,
+        io.BytesIO(body.encode("utf-8")),
+    )
+
+
+class OpenErrorTest(unittest.TestCase):
+    """_open's messages and its single retry, with no server involved."""
+
+    def _call(self, side_effect, stream=False):
+        """Call _open against a faked urlopen; (result or error, opener, sleeper)."""
+        client = LlamaClient(api_key="test-key", base_url="http://127.0.0.1:8080")
+        with mock.patch(
+            "llama_client.urllib.request.urlopen", side_effect=side_effect
+        ) as opener:
+            with mock.patch("llama_client.time.sleep") as sleeper:
+                try:
+                    result = client._open("/chat/completions", {"messages": []}, stream)
+                except LlamaError as error:
+                    result = error
+        return result, opener, sleeper
+
+    def test_401_tells_you_to_check_the_key(self):
+        error, opener, sleeper = self._call([_http_error(401, "unauthorized")])
+        self.assertEqual(
+            str(error),
+            "401 http://127.0.0.1:8080/v1/chat/completions "
+            "(check LLAMA_API_KEY): unauthorized",
+        )
+        self.assertEqual(opener.call_count, 1)
+        sleeper.assert_not_called()
+
+    def test_403_gets_the_same_hint(self):
+        error, opener, sleeper = self._call([_http_error(403, "forbidden")])
+        self.assertIn("(check LLAMA_API_KEY)", str(error))
+        self.assertEqual(opener.call_count, 1)
+        sleeper.assert_not_called()
+
+    def test_other_errors_have_no_hint_and_no_retry(self):
+        error, opener, sleeper = self._call([_http_error(500, "boom")])
+        self.assertEqual(
+            str(error), "500 http://127.0.0.1:8080/v1/chat/completions: boom"
+        )
+        self.assertEqual(opener.call_count, 1)
+        sleeper.assert_not_called()
+
+    def test_502_is_retried_once_then_the_second_reply_is_used(self):
+        response = object()
+        result, opener, sleeper = self._call([_http_error(502, "starting"), response])
+        self.assertIs(result, response)
+        self.assertEqual(opener.call_count, 2)
+        sleeper.assert_called_once_with(RETRY_DELAY_SECONDS)
+
+    def test_503_is_retried_once_too(self):
+        response = object()
+        result, opener, sleeper = self._call([_http_error(503, "loading"), response])
+        self.assertIs(result, response)
+        self.assertEqual(opener.call_count, 2)
+        sleeper.assert_called_once_with(RETRY_DELAY_SECONDS)
+
+    def test_502_twice_reports_the_retry_and_gives_up(self):
+        error, opener, sleeper = self._call(
+            [_http_error(502, "a"), _http_error(502, "b")]
+        )
+        self.assertEqual(
+            str(error),
+            "502 http://127.0.0.1:8080/v1/chat/completions: b "
+            "(retried once after 2 s; a tunnel that is starting looks like this)",
+        )
+        self.assertEqual(opener.call_count, 2)
+        sleeper.assert_called_once_with(RETRY_DELAY_SECONDS)
+
+    def test_unreachable_server_is_explained(self):
+        error, opener, _ = self._call([urllib.error.URLError("connection refused")])
+        self.assertEqual(
+            str(error),
+            "cannot reach http://127.0.0.1:8080/v1/chat/completions "
+            "(connection refused). Is llama-server running, and is "
+            "LLAMA_BASE_URL correct?",
+        )
+        self.assertEqual(opener.call_count, 1)
 
 
 if __name__ == "__main__":
