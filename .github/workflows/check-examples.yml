@@ -34,3 +34,17 @@ jobs:
       - name: Parse the setup script and check its documented flags
         shell: pwsh
         run: ./scripts/check-setup.ps1
+
+  # The script says #Requires -Version 5.1, and that is what every Windows 10
+  # and 11 machine has as powershell.exe. Parsing it only under pwsh 7 would
+  # miss syntax or cmdlets 5.1 rejects, so run the same check there too.
+  check-setup-windows-powershell-5:
+    name: check-setup on Windows PowerShell 5.1
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Parse the setup script and check its documented flags
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          ./scripts/check-setup.ps1
