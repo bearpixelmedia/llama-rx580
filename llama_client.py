@@ -143,6 +143,27 @@ def stream_pieces(lines: Iterable[Any]) -> Iterator[str]:
                 yield piece
 
 
+def _json_body(response, path: str) -> Any:
+    """Parse a reply body, explaining it when it is not JSON at all.
+
+    A tunnel that is still starting, a proxy landing page or a cut connection
+    can answer 200 with HTML or with half a reply, and ``json.loads`` would
+    raise a bare ``JSONDecodeError`` there. Report it as a server error instead.
+    """
+    body = response.read().decode("utf-8", "replace")
+    try:
+        return json.loads(body)
+    except ValueError:
+        preview = body.strip().replace("\n", " ")[:200] or "(empty body)"
+        raise LlamaError(
+            "server returned something that is not JSON for {}: {} "
+            "(a tunnel or proxy that is still starting can do this; check "
+            "LLAMA_BASE_URL, and that llama-server has finished loading)".format(
+                path, preview
+            )
+        ) from None
+
+
 class LlamaClient:
     def __init__(
         self,
@@ -228,7 +249,7 @@ class LlamaClient:
     def models(self) -> List[str]:
         """Model ids the server reports."""
         with self._open("/models", None, False) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+            payload = _json_body(response, "/models")
         return [item.get("id") for item in payload.get("data", []) if item.get("id")]
 
     def chat_message(
@@ -251,7 +272,7 @@ class LlamaClient:
             payload["tool_choice"] = tool_choice or DEFAULT_TOOL_CHOICE
 
         with self._open("/chat/completions", payload, False) as response:
-            data = json.loads(response.read().decode("utf-8"))
+            data = _json_body(response, "/chat/completions")
 
         choices = data.get("choices") or []
         if not choices:
