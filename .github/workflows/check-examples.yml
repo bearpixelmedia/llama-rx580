@@ -19,3 +19,49 @@ jobs:
           python-version: "3.12"
       - name: Parse every documented example
         run: python check_examples.py
+
+      # The setup script only ever runs on the user's PC, so a syntax error in it
+      # would first show up mid-install, after a pull. Parse it here, and check
+      # that every -Flag the README documents is a real parameter. pwsh ships on
+      # the ubuntu-latest image, so this needs no setup.
+      - name: Parse the setup script and check its documented flags
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $scriptPath = 'scripts/llama-rx580.ps1'
+
+          $tokens = $null
+          $errors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path -LiteralPath $scriptPath).Path, [ref] $tokens, [ref] $errors)
+          if ($errors.Count -gt 0) {
+              foreach ($parseError in $errors) {
+                  Write-Host ('::error file={0},line={1}::{2}' -f $scriptPath, $parseError.Extent.StartLineNumber, $parseError.Message)
+              }
+              Write-Host ('FAIL {0}: {1} parse error(s)' -f $scriptPath, $errors.Count)
+              exit 1
+          }
+          Write-Host ('ok   {0}: parsed' -f $scriptPath)
+
+          $declared = @()
+          if ($null -ne $ast.ParamBlock) {
+              $declared = @($ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
+          }
+          Write-Host ('     parameters: {0}' -f ($declared -join ', '))
+
+          $unknown = 0
+          foreach ($line in Get-Content -LiteralPath 'README.md') {
+              if ($line -notmatch 'llama-rx580\.ps1') { continue }
+              foreach ($match in [regex]::Matches($line, '(?<![\w-])-([A-Za-z][A-Za-z0-9]*)')) {
+                  $flag = $match.Groups[1].Value
+                  if ($declared -notcontains $flag) {
+                      $unknown++
+                      Write-Host ('::error file=README.md::{0}  documents -{1}, which {2} does not declare' -f $line.Trim(), $flag, $scriptPath)
+                  }
+              }
+          }
+          if ($unknown -gt 0) {
+              Write-Host ('FAIL README.md: {0} documented flag(s) are not parameters of {1}' -f $unknown, $scriptPath)
+              exit 1
+          }
+          Write-Host ('ok   README.md: documented flags match {0}' -f $scriptPath)
