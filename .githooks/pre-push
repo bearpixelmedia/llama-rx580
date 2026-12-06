@@ -1,7 +1,8 @@
 #!/bin/sh
-# Pre-push check: run the documented-example guard and the setup-script check
-# before anything leaves the machine. The workflow only runs on pushes to main,
-# so a branch push has no CI check and would otherwise reach GitHub unchecked.
+# Pre-push check: run the documented-example guard, the setup-script check and
+# the setup script's behaviour tests before anything leaves the machine. The
+# workflow only runs on pushes to main, so a branch push has no CI check and
+# would otherwise reach GitHub unchecked.
 #
 # Enable it once per clone (it then applies to every branch):
 #   git config core.hooksPath .githooks
@@ -19,17 +20,24 @@ else
   exit 1
 fi
 
-# The setup-script check needs PowerShell: pwsh where it is installed, and
+# The setup-script checks need PowerShell: pwsh where it is installed, and
 # powershell.exe (which every Windows machine has) otherwise. Without either,
-# CI still runs it, so this only notes the gap.
+# CI still runs them, so this only notes the gap.
+ps=
 if command -v pwsh >/dev/null 2>&1; then
-  pwsh -NoProfile -File scripts/check-setup.ps1 || exit $?
+  ps=pwsh
 elif command -v powershell >/dev/null 2>&1; then
-  powershell -NoProfile -File scripts/check-setup.ps1 || exit $?
+  ps=powershell
 elif command -v powershell.exe >/dev/null 2>&1; then
-  powershell.exe -NoProfile -File scripts/check-setup.ps1 || exit $?
+  ps=powershell.exe
+fi
+
+if [ -n "$ps" ]; then
+  "$ps" -NoProfile -File scripts/check-setup.ps1 || exit $?
+  "$ps" -NoProfile -File tests/test-setup-behaviour.ps1 || exit $?
+  "$ps" -NoProfile -File tests/test-setup-healthy.ps1 || exit $?
 else
-  echo 'pre-push: pwsh and powershell were not found, so scripts/check-setup.ps1 did not run (CI still runs it).' >&2
+  echo 'pre-push: pwsh and powershell were not found, so scripts/check-setup.ps1 and the setup-script behaviour tests did not run (CI still runs them).' >&2
 fi
 
 exit 0

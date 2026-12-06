@@ -54,4 +54,6 @@ jobs:
       # the behavioural tests here rather than only under pwsh on Linux.
       - name: Run the setup script's download and verify tests
         shell: powershell
-        run: ./tests/test-setup-behaviour.ps1
+        run: |
+          ./tests/test-setup-behaviour.ps1
+          ./tests/test-setup-healthy.ps1

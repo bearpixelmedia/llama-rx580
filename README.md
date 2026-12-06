@@ -115,8 +115,11 @@ Every push to `main` and every pull request runs the `check-examples` workflow:
   (the PowerShell one is skipped where PowerShell is not installed);
 - `tests/test-setup-behaviour.ps1` drives the setup script's own header
   parsing, size and SHA-256 checks and keep-or-redownload decision with a fake
-  `curl` and a temporary install root, under `pwsh` 7 and Windows PowerShell
-  5.1, so none of it needs a download or a server;
+  `curl` and a temporary install root, and `tests/test-setup-healthy.ps1` drives
+  its healthy-server check (the one that does nothing when the model, context,
+  GPU layers and bind address already match, and says what differs when they do
+  not), under `pwsh` 7 and Windows PowerShell 5.1, so none of it needs a
+  download or a server;
 - `scripts/llama-rx580.ps1` must parse, with any error annotated at its line,
   under both `pwsh` 7 and the Windows PowerShell 5.1 the script declares;
 - every `-Flag` shown in this README or in the script's own `.EXAMPLE` blocks
@@ -124,8 +127,9 @@ Every push to `main` and every pull request runs the `check-examples` workflow:
 
 The `.githooks/pre-push` hook runs the same example check and, when PowerShell
 is on `PATH` (`pwsh`, else `powershell` or `powershell.exe`), the same
-setup-script check. With no PowerShell on `PATH` it prints one note and lets the
-push through, so there the setup-script check is CI-only. It uses the first of
+setup-script check and the behaviour tests, so a break in them is caught before
+the push reaches CI. With no PowerShell on `PATH` it prints one note and lets
+the push through, so there those two are CI-only. It uses the first of
 `python`/`python3` that actually runs, so a Microsoft Store `python` stub does
 not stand in for a real interpreter. Enable it once per clone with
 `git config core.hooksPath .githooks`; `git push --no-verify` skips it for one
