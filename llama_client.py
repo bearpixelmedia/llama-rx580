@@ -388,7 +388,8 @@ def self_check(client: Optional[LlamaClient] = None) -> bool:
 def build_parser() -> argparse.ArgumentParser:
     """The command-line parser; check_examples.py checks the docs against it."""
     parser = argparse.ArgumentParser(
-        description="Ask the local llama-server a question."
+        prog="llama_client.py",
+        description="Ask the local llama-server a question.",
     )
     parser.add_argument("prompt", nargs="*", help="text to send as one user message")
     parser.add_argument("--system", default=None, help="optional system message")
