@@ -125,7 +125,12 @@ Every push to `main` and every pull request runs the `check-examples` workflow:
   installs: the first of the 20 newest that actually ships a Windows Vulkan
   zip, a throw when none of them does, and a `-Version` that throws when that
   tag has no Windows Vulkan build instead of falling back to a newer one;
-- all three run under `pwsh` 7 and Windows PowerShell 5.1;
+- `tests/test-setup-start.ps1` drives the refusals that run before anything
+  starts: a live server for this model and port is handed back, one for another
+  model or port throws with the `Stop-Process` command, and a port that already
+  answers `/health` with nothing stored throws instead of starting a second
+  server; `Start-Process` fails the case if a refusal ever reaches it;
+- all four run under `pwsh` 7 and Windows PowerShell 5.1;
 - `scripts/llama-rx580.ps1` must parse, with any error annotated at its line,
   under both `pwsh` 7 and the Windows PowerShell 5.1 the script declares;
 - every `-Flag` shown in this README or in the script's own `.EXAMPLE` blocks
