@@ -1,0 +1,15 @@
+# Artifacts written by `scripts/llama-rx580.ps1 -Root .` (or any install rooted
+# in this folder). The default install root is %LOCALAPPDATA%\llama-rx580, so
+# none of this appears in a normal checkout.
+/bin/
+/models/
+/logs/
+/tmp/
+/api-key.txt
+/server.json
+/release.json
+*.gguf
+*.part
+
+# Left behind by `python check_examples.py`.
+__pycache__/
