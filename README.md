@@ -96,7 +96,21 @@ error.
 
 Pushing a branch without a pull request now runs no check, since the push trigger covers only `main`.
 
-The `.githooks/pre-push` hook runs `python check_examples.py` and, when PowerShell is on
-`PATH`, the setup-script check before a push; enable it once per clone with
-`git config core.hooksPath .githooks`. It uses the first of `python`/`python3` that actually
-runs, so a Microsoft Store `python` stub does not stand in for a real interpreter.
+## Checks
+
+Every push to `main` and every pull request runs the `check-examples` workflow:
+
+- every `python llama_client.py ...` example here and in the client's docstring
+  goes through the client's real parser;
+- `scripts/llama-rx580.ps1` must parse, with any error annotated at its line;
+- every `-Flag` shown in this README or in the script's own `.EXAMPLE` blocks
+  must be a parameter of the script.
+
+The `.githooks/pre-push` hook runs the same example check and, when PowerShell
+is on `PATH` (`pwsh`, else `powershell` or `powershell.exe`), the same
+setup-script check. With no PowerShell on `PATH` it prints one note and lets the
+push through, so there the setup-script check is CI-only. It uses the first of
+`python`/`python3` that actually runs, so a Microsoft Store `python` stub does
+not stand in for a real interpreter. Enable it once per clone with
+`git config core.hooksPath .githooks`; `git push --no-verify` skips it for one
+push.
