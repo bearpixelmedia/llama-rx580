@@ -7,12 +7,15 @@
 #   git config core.hooksPath .githooks
 #
 # Skip it for one push with: git push --no-verify
-if command -v python >/dev/null 2>&1; then
+# Windows can resolve python to a Microsoft Store stub that only prints its
+# "install Python" message, so run each candidate and keep it only if it works;
+# a stub then falls through to the real interpreter, or to our own message.
+if command -v python >/dev/null 2>&1 && python -c 'pass' >/dev/null 2>&1; then
   python check_examples.py || exit $?
-elif command -v python3 >/dev/null 2>&1; then
+elif command -v python3 >/dev/null 2>&1 && python3 -c 'pass' >/dev/null 2>&1; then
   python3 check_examples.py || exit $?
 else
-  echo 'pre-push: python was not found, so check_examples.py did not run; push with git push --no-verify to skip this check.' >&2
+  echo 'pre-push: no working python or python3 was found (a Microsoft Store "python" stub does not count), so check_examples.py did not run; push with git push --no-verify to skip this check.' >&2
   exit 1
 fi
 

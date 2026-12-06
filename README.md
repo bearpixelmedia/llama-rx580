@@ -96,4 +96,7 @@ error.
 
 Pushing a branch without a pull request now runs no check, since the push trigger covers only `main`.
 
-The `.githooks/pre-push` hook runs `python check_examples.py` before a push; enable it once per clone with `git config core.hooksPath .githooks`.
+The `.githooks/pre-push` hook runs `python check_examples.py` and, when PowerShell is on
+`PATH`, the setup-script check before a push; enable it once per clone with
+`git config core.hooksPath .githooks`. It uses the first of `python`/`python3` that actually
+runs, so a Microsoft Store `python` stub does not stand in for a real interpreter.
