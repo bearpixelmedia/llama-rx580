@@ -1,5 +1,7 @@
 # llama-rx580
 
+[![check-examples](https://github.com/bearpixelmedia/llama-rx580/actions/workflows/check-examples.yml/badge.svg)](https://github.com/bearpixelmedia/llama-rx580/actions/workflows/check-examples.yml)
+
 Running Qwen3 8B (Q4_K_M) on an 8 GB AMD RX 580 (Polaris / gfx803) with the
 llama.cpp Vulkan build, plus a small client that talks to it and lets the model
 call tools.
