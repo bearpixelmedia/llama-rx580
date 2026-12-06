@@ -109,8 +109,10 @@ Every push to `main` and every pull request runs the `check-examples` workflow:
 
 - every `python llama_client.py ...` example here and in the client's docstring
   goes through the client's real parser;
-- `python -m unittest discover -s tests` covers the client's pure helpers:
-  base-URL normalisation, tool-call extraction and the SSE frame splitter;
+- `python -m unittest discover -s tests` covers the client's pure helpers,
+  the command line's wiring, every `--self-check` message against a fake
+  client, and each guard script's exit 1 on a documented flag nothing declares
+  (the PowerShell one is skipped where PowerShell is not installed);
 - `scripts/llama-rx580.ps1` must parse, with any error annotated at its line,
   under both `pwsh` 7 and the Windows PowerShell 5.1 the script declares;
 - every `-Flag` shown in this README or in the script's own `.EXAMPLE` blocks
