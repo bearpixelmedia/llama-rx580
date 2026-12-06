@@ -1,0 +1,3 @@
+# Git Bash on Windows may otherwise check the hook out with CRLF endings, which
+# /bin/sh cannot run. Keep it LF on every platform.
+/.githooks/pre-push text eol=lf
