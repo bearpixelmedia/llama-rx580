@@ -17,7 +17,8 @@ behaviour file that no runner names would pass here if it were listed, or be
 skipped everywhere if it were not, and a run line left behind by a deleted or
 renamed file keeps pointing at a test that is gone. It only counts a real run
 line, so an entry someone commented out does not hide a test that no longer
-runs.
+runs, and an entry the README lists but the directory no longer holds counts as
+stale too.
 """
 
 import pathlib
@@ -74,6 +75,16 @@ RUNNERS = (
     ),
 )
 
+# The README lists the behaviour files without running them, so a rename that
+# misses the docs would leave them naming a test that is gone.
+MENTIONS = (
+    (
+        "the README's checks list",
+        REPO / "README.md",
+        r"`tests/(test-setup-[\w.-]+\.ps1)`",
+    ),
+)
+
 
 @unittest.skipUnless(POWERSHELL, "PowerShell is not installed")
 class SetupBehaviourTest(unittest.TestCase):
@@ -94,7 +105,7 @@ class SetupBehaviourTest(unittest.TestCase):
 
 class WiringTest(unittest.TestCase):
     def wiring(self):
-        """The files on disk, the ones SCRIPTS lists, and what each runner runs."""
+        """The files on disk, the ones SCRIPTS lists, and what each list names."""
         files = {path.name for path in HERE.glob("test-setup-*.ps1")}
         self.assertTrue(files, "found no tests/test-setup-*.ps1 files to check")
         listed = {path.name for path in SCRIPTS}
@@ -108,10 +119,16 @@ class WiringTest(unittest.TestCase):
             )
             for label, path, pattern in RUNNERS
         }
-        return files, listed, named
+        mentioned = {
+            label: set(
+                re.findall(pattern, path.read_text(encoding="utf-8"))
+            )
+            for label, path, pattern in MENTIONS
+        }
+        return files, listed, named, mentioned
 
     def test_every_behaviour_file_is_run_by_all_three_runners(self):
-        files, listed, named = self.wiring()
+        files, listed, named, _ = self.wiring()
 
         unrun = []
         for name in sorted(files):
@@ -131,11 +148,14 @@ class WiringTest(unittest.TestCase):
             )
 
     def test_no_runner_names_a_behaviour_file_that_is_gone(self):
-        files, listed, named = self.wiring()
+        files, listed, named, mentioned = self.wiring()
 
         stale = []
         for label, path, _ in RUNNERS:
             for name in sorted(named[label] - files):
+                stale.append(f"{name} ({label}, {path.relative_to(REPO)})")
+        for label, path, _ in MENTIONS:
+            for name in sorted(mentioned[label] - files):
                 stale.append(f"{name} ({label}, {path.relative_to(REPO)})")
         for name in sorted(listed - files):
             stale.append(f"{name} (SCRIPTS in tests/test_setup_behaviour.py)")
