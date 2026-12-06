@@ -95,3 +95,5 @@ answers 503; the client retries those once after two seconds before reporting an
 error.
 
 Pushing a branch without a pull request now runs no check, since the push trigger covers only `main`.
+
+The `.githooks/pre-push` hook runs `python check_examples.py` before a push; enable it once per clone with `git config core.hooksPath .githooks`.

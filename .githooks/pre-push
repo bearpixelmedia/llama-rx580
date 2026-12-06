@@ -1,0 +1,13 @@
+#!/bin/sh
+# Pre-push check: run the documented-example guard before anything leaves the
+# machine. The workflow only runs on pushes to main, so a branch push has no CI
+# check and would otherwise reach GitHub unchecked.
+#
+# Enable it once per clone (it then applies to every branch):
+#   git config core.hooksPath .githooks
+#
+# Skip it for one push with: git push --no-verify
+if command -v python >/dev/null 2>&1; then
+  exec python check_examples.py
+fi
+exec python3 check_examples.py
