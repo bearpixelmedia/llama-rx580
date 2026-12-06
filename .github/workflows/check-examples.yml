@@ -1,8 +1,10 @@
 name: check-examples
 
-# Every push, on any branch: a doc that shows a flag the client rejects fails
-# here instead of in someone's terminal.
-on: push
+# Every push and pull request: a doc that shows a flag the client rejects
+# fails here, before a merge, instead of in someone's terminal.
+on:
+  push:
+  pull_request:
 
 jobs:
   check:
