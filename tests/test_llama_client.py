@@ -342,8 +342,8 @@ class _FakeBody:
         return False
 
 
-class ChatMessageErrorTest(unittest.TestCase):
-    """chat_message's guards for replies it cannot use."""
+class ChatMessageTest(unittest.TestCase):
+    """chat_message's reply handling, good and bad, through the fake opener."""
 
     def _message(self, payload):
         client = LlamaClient(api_key="test-key", base_url="http://127.0.0.1:8080")
@@ -351,6 +351,10 @@ class ChatMessageErrorTest(unittest.TestCase):
             "llama_client.urllib.request.urlopen", return_value=_FakeBody(payload)
         ):
             return client.chat_message([{"role": "user", "content": "hi"}])
+
+    def test_well_formed_reply_returns_the_assistant_message(self):
+        message = {"role": "assistant", "content": "hi there", "tool_calls": []}
+        self.assertEqual(self._message({"choices": [{"message": message}]}), message)
 
     def test_reply_without_choices_is_an_error(self):
         for payload in ({"choices": []}, {"id": "x"}):
