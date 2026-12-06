@@ -9,6 +9,8 @@ a fake opener, so everything here is checked without a llama-server.
 """
 
 import io
+import json
+import os
 import unittest
 import urllib.error
 from unittest import mock
@@ -305,6 +307,68 @@ class OpenErrorTest(unittest.TestCase):
             "LLAMA_BASE_URL correct?",
         )
         self.assertEqual(opener.call_count, 1)
+
+
+class MissingKeyTest(unittest.TestCase):
+    """The constructor refuses to build a client with no key."""
+
+    def test_blank_or_missing_key_is_refused(self):
+        for key in ("", "   ", "\t", None):
+            with self.subTest(key=key):
+                with mock.patch.dict(os.environ, {}, clear=True):
+                    with self.assertRaises(LlamaError) as caught:
+                        LlamaClient(api_key=key, base_url="http://127.0.0.1:8080")
+                self.assertIn("LLAMA_API_KEY is not set", str(caught.exception))
+
+    def test_key_from_the_environment_is_stripped(self):
+        with mock.patch.dict(os.environ, {"LLAMA_API_KEY": "  env-key  "}, clear=True):
+            client = LlamaClient(base_url="http://127.0.0.1:8080")
+        self.assertEqual(client.api_key, "env-key")
+
+
+class _FakeBody:
+    """What urlopen returns for a non-streaming call."""
+
+    def __init__(self, payload):
+        self._payload = json.dumps(payload).encode("utf-8")
+
+    def read(self):
+        return self._payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return False
+
+
+class ChatMessageErrorTest(unittest.TestCase):
+    """chat_message's guards for replies it cannot use."""
+
+    def _message(self, payload):
+        client = LlamaClient(api_key="test-key", base_url="http://127.0.0.1:8080")
+        with mock.patch(
+            "llama_client.urllib.request.urlopen", return_value=_FakeBody(payload)
+        ):
+            return client.chat_message([{"role": "user", "content": "hi"}])
+
+    def test_reply_without_choices_is_an_error(self):
+        for payload in ({"choices": []}, {"id": "x"}):
+            with self.subTest(payload=payload):
+                with self.assertRaises(LlamaError) as caught:
+                    self._message(payload)
+                self.assertTrue(
+                    str(caught.exception).startswith("server returned no choices: ")
+                )
+                self.assertIn(json.dumps(payload), str(caught.exception))
+
+    def test_non_object_message_is_an_error(self):
+        with self.assertRaises(LlamaError) as caught:
+            self._message({"choices": [{"message": "not an object"}]})
+        self.assertEqual(
+            str(caught.exception),
+            'server returned an unexpected message: "not an object"',
+        )
 
 
 if __name__ == "__main__":
