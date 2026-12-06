@@ -146,6 +146,19 @@ Every push to `main` and every pull request runs the `check-examples` workflow:
 - every `-Flag` shown in this README or in the script's own `.EXAMPLE` blocks
   must be a parameter of the script.
 
+### Adding a behaviour test
+
+Put the file in `tests/`, then wire it in all four places: the `SCRIPTS` list in
+`tests/test_setup_behaviour.py`, `.githooks/pre-push`, the Windows PowerShell
+5.1 job's run block in `.github/workflows/check-examples.yml`, and the list
+above. `WiringTest` fails, naming the place, while any of them is missing or
+still names a file that is gone. Run one file on its own with:
+
+```powershell
+pwsh -NoProfile -File tests/test-setup-start.ps1
+powershell.exe -NoProfile -File .\tests\test-setup-start.ps1
+```
+
 The `.githooks/pre-push` hook runs the same example check and, when PowerShell
 is on `PATH` (`pwsh`, else `powershell` or `powershell.exe`), the same
 setup-script check and the behaviour tests, so a break in them is caught before
