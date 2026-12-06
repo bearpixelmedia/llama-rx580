@@ -61,6 +61,10 @@ its result. It needs `--jinja` (the setup script passes it) and a model whose
 chat template supports tools, as Qwen3 does. Without a tool call it prints a hint
 and exits non-zero.
 
+`python check_examples.py` runs every `python llama_client.py ...` example in this
+README and in the client's docstring through the client's real parser, so a
+documented flag the client rejects fails there instead of in your terminal.
+
 ## Exposing it
 
 The server requires the API key; keep it that way before opening a tunnel. For a
