@@ -93,3 +93,5 @@ python llama_client.py --self-check
 A tunnel that is still starting answers 502 and a server that is still loading
 answers 503; the client retries those once after two seconds before reporting an
 error.
+
+Pushing a branch without a pull request now runs no check, since the push trigger covers only `main`.
