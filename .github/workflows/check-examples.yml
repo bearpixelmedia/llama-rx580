@@ -1,0 +1,16 @@
+name: check-examples
+
+# Every push, on any branch: a doc that shows a flag the client rejects fails
+# here instead of in someone's terminal.
+on: push
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Parse every documented example
+        run: python check_examples.py
