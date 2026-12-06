@@ -16,8 +16,11 @@
       process list;
     * the key is confirmed at startup: a missing or stale key fails here, not in
       every client that would otherwise get 401;
-    * the server is not started twice: if it is already healthy for this model
-      and accepts the key, the script does nothing.
+    * the server is not started twice: if it is already healthy for this model,
+      accepts the key, and was started with this run's -Context, -GpuLayers and
+      -BindAddress, the script does nothing; otherwise it says what differs;
+    * the logs keep one previous copy per file, so they cannot grow without
+      bound.
 
   ROCm is not an option here (gfx803 was dropped), and Ollama / LM Studio fall
   back to the CPU on Windows. The Vulkan backend is the working path.
@@ -587,6 +590,29 @@ function Get-LiveServer {
     return $state
 }
 
+function Get-SettingDifferences {
+    param($State)
+
+    $differences = @()
+
+    $liveContext = [string] (Get-Prop $State 'context' '')
+    if ($liveContext -ne '' -and $liveContext -ne [string] $Context) {
+        $differences += ("context {0}, not {1}" -f $liveContext, $Context)
+    }
+
+    $liveLayers = [string] (Get-Prop $State 'gpuLayers' '')
+    if ($liveLayers -ne '' -and $liveLayers -ne [string] $GpuLayers) {
+        $differences += ("GPU layers {0}, not {1}" -f $liveLayers, $GpuLayers)
+    }
+
+    $liveBind = [string] (Get-Prop $State 'bindAddress' '')
+    if ($liveBind -ne '' -and $liveBind -ne $BindAddress) {
+        $differences += ("bind address {0}, not {1}" -f $liveBind, $BindAddress)
+    }
+
+    return $differences
+}
+
 function Quote-Argument {
     param([string] $Value)
     if ($Value.Contains('"')) {
@@ -602,6 +628,17 @@ function Get-LogTail {
     $tail = Get-Content -LiteralPath $Path -Tail $Lines -ErrorAction SilentlyContinue
     if ($null -eq $tail) { return '' }
     return ($tail -join [Environment]::NewLine)
+}
+
+function Reset-ServerLogs {
+    param([string] $OutPath, [string] $ErrPath)
+
+    # One previous copy each, so an always-on server cannot fill the disk.
+    foreach ($logPath in @($OutPath, $ErrPath)) {
+        if (Test-Path -LiteralPath $logPath) {
+            Move-Item -LiteralPath $logPath -Destination "$logPath.1" -Force
+        }
+    }
 }
 
 function Start-LlamaServer {
@@ -637,6 +674,7 @@ function Start-LlamaServer {
 
     $outLog = Join-Path $logDir 'server.out.log'
     $errLog = Join-Path $logDir 'server.err.log'
+    Reset-ServerLogs -OutPath $outLog -ErrPath $errLog
 
     $process = Start-Process -FilePath $serverExe -ArgumentList $arguments -PassThru `
         -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog
@@ -658,13 +696,16 @@ function Start-LlamaServer {
                 throw ("llama-server started on port {0} but rejects the key from {1}: a request with it answered 401, so the server was stopped. Check that file and re-run." -f $Port, $keyPath)
             }
             $state = [pscustomobject]@{
-                pid       = $process.Id
-                port      = $Port
-                baseUrl   = ("http://127.0.0.1:{0}" -f $Port)
-                model     = $modelPath
-                keyPath   = $keyPath
-                keySource = 'file'
-                startedAt = (Get-Date).ToString('o')
+                pid         = $process.Id
+                port        = $Port
+                baseUrl     = ("http://127.0.0.1:{0}" -f $Port)
+                model       = $modelPath
+                keyPath     = $keyPath
+                keySource   = 'file'
+                context     = $Context
+                gpuLayers   = $GpuLayers
+                bindAddress = $BindAddress
+                startedAt   = (Get-Date).ToString('o')
             }
             Write-JsonFile -Path $statePath -Value $state
             return $state
@@ -711,6 +752,10 @@ if ($null -ne $live) {
     if ($liveModel -eq $modelPath -and $livePort -eq $Port) {
         Write-Step 'llama-server is already running for this model'
         Write-Note ("pid {0}, port {1}; nothing to install, download or verify" -f [int] (Get-Prop $live 'pid' 0), $livePort)
+        $differences = @(Get-SettingDifferences -State $live)
+        if ($differences.Count -gt 0) {
+            throw ("llama-server (pid {0}) is already running for this model with different settings: {1}. Stop it (Stop-Process -Id {0}) and re-run to apply this run's settings." -f [int] (Get-Prop $live 'pid' 0), ($differences -join '; '))
+        }
         if ((Get-Prop $live 'keySource' '') -ne 'file') {
             Write-Note 'this server was started with the key on its command line; stop it (Stop-Process -Id <pid>) and re-run to start it with --api-key-file'
         }

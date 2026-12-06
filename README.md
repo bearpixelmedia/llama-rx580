@@ -25,8 +25,10 @@ The script is safe to re-run. Every step checks before it acts:
   resumes a partial download;
 - generates the API key once, saves it to `api-key.txt`, has llama-server read it
   from there, and confirms the server accepts it before reporting success;
-- does nothing at all while llama-server is already healthy for this model and
-  accepts the key.
+- does nothing at all while llama-server is already healthy for this model,
+  accepts the key, and was started with the same context, GPU layers and bind
+  address; when those differ it says what differs, so you can stop it and re-run;
+- keeps one previous copy of each server log, so they cannot grow without bound.
 
 It installs to `%LOCALAPPDATA%\llama-rx580` by default and starts
 `llama-server` on `127.0.0.1:8080` with an 8192 token context, `--jinja`, and
