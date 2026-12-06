@@ -118,8 +118,9 @@ Every push to `main` and every pull request runs the `check-examples` workflow:
   `curl` and a temporary install root, and `tests/test-setup-healthy.ps1` drives
   its healthy-server check (the one that does nothing when the model, context,
   GPU layers and bind address already match, and says what differs when they do
-  not), under `pwsh` 7 and Windows PowerShell 5.1, so none of it needs a
-  download or a server;
+  not) and its decision that a stored server only counts while its pid exists
+  and its port answers `/health`, under `pwsh` 7 and Windows PowerShell 5.1, so
+  none of it needs a download or a server;
 - `scripts/llama-rx580.ps1` must parse, with any error annotated at its line,
   under both `pwsh` 7 and the Windows PowerShell 5.1 the script declares;
 - every `-Flag` shown in this README or in the script's own `.EXAMPLE` blocks

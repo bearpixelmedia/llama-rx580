@@ -4,6 +4,10 @@
 # started with the same context, GPU layers and bind address, the script does
 # nothing at all; when those differ it says what differs and stops.
 #
+# A stored server only counts while its pid still exists and its port answers
+# /health, so a missing or unreadable server.json, a pid that is gone and a port
+# that does not answer each let the run carry on instead.
+#
 # The live server is a mock and the install root is temporary, so none of this
 # opens a connection or installs anything. Run directly, or through
 # `python -m unittest discover -s tests`:
@@ -30,7 +34,7 @@ $loadSetup = {
     if ($errors.Count -gt 0) {
         throw ('{0} does not parse: {1}' -f $Path, $errors[0].Message)
     }
-    $used = @('Get-Prop', 'Get-SettingDifferences')
+    $used = @('Get-Prop', 'Get-SettingDifferences', 'Read-JsonFile', 'Get-LiveServer')
     $ast.FindAll({
             param($node)
             $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
@@ -38,6 +42,7 @@ $loadSetup = {
         }, $false) | ForEach-Object { . ([scriptblock]::Create($_.Extent.Text)) }
 
     $rootPath = [IO.Path]::GetFullPath($Root)
+    $statePath = Join-Path $rootPath 'server.json'
     $modelPath = Join-Path (Join-Path $rootPath 'models') 'Qwen3-8B-Q4_K_M.gguf'
 }
 
@@ -105,6 +110,28 @@ $healthyServer = {
     }
 }
 
+# For Get-LiveServer: the process and health lookups, recorded so a test can see
+# what was asked before the run carried on.
+$liveServerMocks = {
+    param($Process = $null, [bool] $Healthy = $true)
+    $script:Process = $Process
+    $script:Healthy = $Healthy
+    $script:ProcessIds = @()
+    $script:HealthPorts = @()
+
+    function Get-Process {
+        [CmdletBinding()]
+        param([int] $Id)
+        $script:ProcessIds += $Id
+        return $script:Process
+    }
+    function Test-Health {
+        param([int] $TargetPort)
+        $script:HealthPorts += $TargetPort
+        return $script:Healthy
+    }
+}
+
 function Test-Case {
     param([string] $Name, [scriptblock] $Body)
     $script:Cases++
@@ -121,6 +148,13 @@ function Assert-Equal {
     param($Expected, $Actual, [string] $What)
     if ($Expected -ne $Actual) {
         throw ('{0}: expected [{1}], got [{2}]' -f $What, $Expected, $Actual)
+    }
+}
+
+function Assert-Null {
+    param($Value, [string] $What)
+    if ($null -ne $Value) {
+        throw ('{0}: expected null, got [{1}]' -f $What, $Value)
     }
 }
 
@@ -199,6 +233,68 @@ Test-Case 'the healthy-server check leaves another model or port to the rest of 
         & (& $loadHealthyCheck -Path $setupScript)
         Assert-Equal 0 $script:Summaries.Count 'summaries for another model'
         Assert-Equal 0 $script:CheckedKeys.Count 'key checks for another model'
+    } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# --- Get-LiveServer ---------------------------------------------------------
+
+Test-Case 'Get-LiveServer carries on when server.json is missing' {
+    $root = New-TestRoot
+    try {
+        . $loadSetup -Path $setupScript -Root $root
+        . $liveServerMocks
+        Assert-Null (Get-LiveServer) 'the live server'
+        Assert-Equal 0 $script:ProcessIds.Count 'process lookups'
+        Assert-Equal 0 $script:HealthPorts.Count 'health checks'
+    } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'Get-LiveServer carries on when server.json cannot be read' {
+    $root = New-TestRoot
+    try {
+        . $loadSetup -Path $setupScript -Root $root
+        [IO.File]::WriteAllText($statePath, '{ this is not json')
+        . $liveServerMocks
+        Assert-Null (Get-LiveServer) 'the live server'
+        Assert-Equal 0 $script:ProcessIds.Count 'process lookups'
+    } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'Get-LiveServer carries on when the stored pid is gone' {
+    $root = New-TestRoot
+    try {
+        . $loadSetup -Path $setupScript -Root $root
+        [IO.File]::WriteAllText($statePath, '{"pid":4242,"port":8080,"model":"m"}')
+        . $liveServerMocks
+        Assert-Null (Get-LiveServer) 'the live server'
+        Assert-Equal 1 $script:ProcessIds.Count 'process lookups'
+        Assert-Equal 4242 $script:ProcessIds[0] 'looked-up pid'
+        Assert-Equal 0 $script:HealthPorts.Count 'health checks'
+    } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'Get-LiveServer carries on when the port does not answer /health' {
+    $root = New-TestRoot
+    try {
+        . $loadSetup -Path $setupScript -Root $root
+        [IO.File]::WriteAllText($statePath, '{"pid":4242,"port":8080,"model":"m"}')
+        . $liveServerMocks -Process ([pscustomobject]@{ Id = 4242 }) -Healthy $false
+        Assert-Null (Get-LiveServer) 'the live server'
+        Assert-Equal 1 $script:HealthPorts.Count 'health checks'
+        Assert-Equal 8080 $script:HealthPorts[0] 'health check port'
+    } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'Get-LiveServer returns the state of a server whose pid exists and answers /health' {
+    $root = New-TestRoot
+    try {
+        . $loadSetup -Path $setupScript -Root $root
+        [IO.File]::WriteAllText($statePath, '{"pid":4242,"port":8080,"model":"m"}')
+        . $liveServerMocks -Process ([pscustomobject]@{ Id = 4242 })
+        $live = Get-LiveServer
+        Assert-Equal 4242 $live.pid 'pid'
+        Assert-Equal 8080 $live.port 'port'
+        Assert-Equal 1 $script:HealthPorts.Count 'health checks'
     } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
