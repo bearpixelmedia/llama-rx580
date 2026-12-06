@@ -67,6 +67,9 @@ and exits non-zero.
 README and in the client's docstring through the client's real parser, so a
 documented flag the client rejects fails there instead of in your terminal.
 
+`main` requires `check-examples` to pass before a pull request can merge, so a bad
+doc line blocks the merge rather than landing on `main`.
+
 ## Exposing it
 
 The server requires the API key; keep it that way before opening a tunnel. For a
