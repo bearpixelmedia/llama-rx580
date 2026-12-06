@@ -129,7 +129,10 @@ Every push to `main` and every pull request runs the `check-examples` workflow:
   starts: a live server for this model and port is handed back, one for another
   model or port throws with the `Stop-Process` command, and a port that already
   answers `/health` with nothing stored throws instead of starting a second
-  server; `Start-Process` fails the case if a refusal ever reaches it;
+  server, then the exact command line it builds (including a model path with a
+  space), and the two failures that must leave no `server.json`: a server that
+  exits before it is ready, and one that never answers `/health` within
+  `-StartupTimeout`; `Start-Process` fails the case if a refusal ever reaches it;
 - all four run under `pwsh` 7 and Windows PowerShell 5.1;
 - `scripts/llama-rx580.ps1` must parse, with any error annotated at its line,
   under both `pwsh` 7 and the Windows PowerShell 5.1 the script declares;

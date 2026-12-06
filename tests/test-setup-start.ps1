@@ -9,10 +9,16 @@
 #   * with nothing stored but the port already answering /health, something else
 #     owns the port and the run refuses instead of starting a second server.
 #
-# The server, the process and the health lookups are mocks, and Start-Process
-# fails the case if it is ever reached, so a refusal is proven to be a refusal
-# rather than a start that happened to throw later. Run directly, or through
-# `python -m unittest discover -s tests`:
+# Past those it builds the server's command line, and the tests pin that string
+# exactly, including the quoting of a model path with a space, because a wrong
+# flag starts a server with the wrong settings. A server that exits before it is
+# ready, or one that never answers /health within -StartupTimeout, fails the run
+# with the log tail and leaves no server.json behind: a half-started server must
+# never be recorded as live.
+#
+# The server, the process, the clock and the health lookups are mocks, and
+# Start-Process fails the case if a refusal ever reaches it. Run directly, or
+# through `python -m unittest discover -s tests`:
 #     pwsh -NoProfile -File tests/test-setup-start.ps1
 
 $ErrorActionPreference = 'Stop'
@@ -39,7 +45,7 @@ $loadSetup = {
     # Quote-Argument and Reset-ServerLogs are loaded too, so a refusal that lets
     # the run through reaches Start-Process (which fails the case) rather than
     # failing on a helper that was never loaded.
-    $used = @('Get-Prop', 'Quote-Argument', 'Reset-ServerLogs', 'Start-LlamaServer')
+    $used = @('Get-Prop', 'Quote-Argument', 'Get-LogTail', 'Reset-ServerLogs', 'Write-JsonFile', 'Start-LlamaServer')
     $ast.FindAll({
             param($node)
             $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
@@ -51,12 +57,19 @@ $loadSetup = {
     $keyPath = Join-Path $rootPath 'api-key.txt'
     $logDir = Join-Path $rootPath 'logs'
     $serverExe = Join-Path (Join-Path $rootPath 'bin') 'llama-server.exe'
+    $statePath = Join-Path $rootPath 'server.json'
 }
 
 # For Start-LlamaServer: the live server it asks about, the port that may already
 # answer /health, and the values the installer's own parameters would have.
 $startMocks = {
-    param($Live = $null, [bool] $Healthy = $false)
+    param(
+        $Live = $null,
+        $HealthPlan = @(),
+        $Started = $null,
+        [bool] $KeyAccepted = $true,
+        [string] $StartError = ''
+    )
 
     $Port = 8080
     $BindAddress = '127.0.0.1'
@@ -64,22 +77,51 @@ $startMocks = {
     $Context = 8192
     $StartupTimeout = 5
     $script:Live = $Live
-    $script:Healthy = $Healthy
+    $script:HealthPlan = @($HealthPlan)
+    $script:Started = $Started
+    $script:KeyAccepted = $KeyAccepted
+    $script:StartError = $StartError
     $script:Notes = @()
     $script:HealthPorts = @()
     $script:StartCalls = 0
+    $script:StartedFile = ''
+    $script:StartedArgs = ''
+    $script:StopIds = @()
+    $script:CheckedKeys = @()
+    $script:Clock = 0
 
     function Get-LiveServer { return $script:Live }
     function Test-Health {
         param([int] $TargetPort)
         $script:HealthPorts += $TargetPort
-        return $script:Healthy
+        $index = $script:HealthPorts.Count - 1
+        if ($index -lt $script:HealthPlan.Count) { return [bool] $script:HealthPlan[$index] }
+        return $false
+    }
+    function Test-ApiKey {
+        param([int] $TargetPort, [string] $Key)
+        $script:CheckedKeys += $Key
+        return $script:KeyAccepted
     }
     function Write-Step { param([string] $Message) }
     function Write-Note { param([string] $Message) $script:Notes += $Message }
 
-    # Reaching this means a refusal did not refuse: the run went on to start a
-    # second llama-server, which is exactly what the cases below rule out.
+    # The wait loop measures real time, so a timeout case would otherwise sleep
+    # for -StartupTimeout. A clock that advances a second per reading and a
+    # Start-Sleep that does not sleep make it finish at once.
+    function Get-Date {
+        $script:Clock++
+        return [datetime]::Parse('2026-01-01T00:00:00').AddSeconds($script:Clock)
+    }
+    function Start-Sleep { param([int] $Milliseconds) }
+    function Stop-Process {
+        [CmdletBinding()]
+        param([int] $Id, [switch] $Force)
+        $script:StopIds += $Id
+    }
+
+    # With no $Started this throws, so a refusal that let the run through fails
+    # the case as "Start-Process was called" rather than passing quietly.
     function Start-Process {
         [CmdletBinding()]
         param(
@@ -91,7 +133,20 @@ $startMocks = {
             [string] $RedirectStandardError
         )
         $script:StartCalls++
-        throw 'Start-Process was called, so the refusal did not stop the run'
+        $script:StartedFile = $FilePath
+        $script:StartedArgs = $ArgumentList
+        if ($null -eq $script:Started) {
+            throw 'Start-Process was called, so the refusal did not stop the run'
+        }
+        if ($script:StartError -ne '' -and $RedirectStandardError -ne '') {
+            [IO.File]::WriteAllText($RedirectStandardError, $script:StartError)
+        }
+        return $script:Started
+    }
+
+    function New-StartedProcess {
+        param([int] $Id = 5151, [bool] $HasExited = $false, [int] $ExitCode = 0)
+        return [pscustomobject]@{ Id = $Id; HasExited = $HasExited; ExitCode = $ExitCode }
     }
 
     function New-LiveServer {
@@ -193,7 +248,7 @@ Test-Case 'Start-LlamaServer refuses when the port already answers /health' {
     $root = New-TestRoot
     try {
         . $loadSetup -Path $setupScript -Root $root
-        . $startMocks -Healthy $true
+        . $startMocks -HealthPlan @($true)
 
         Assert-Throws -What 'a port already answering /health' -Pattern 'port 8080 already answers /health' -Body { Start-LlamaServer -Key 'secret' }
 
@@ -201,6 +256,87 @@ Test-Case 'Start-LlamaServer refuses when the port already answers /health' {
         Assert-Equal 8080 $script:HealthPorts[0] 'health check port'
         Assert-Equal 0 $script:StartCalls 'started processes'
         Assert-Equal 0 $script:Notes.Count 'notes, so nothing was reported as started'
+    } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'Start-LlamaServer builds the server arguments, quoting a spaced path' {
+    $root = Join-Path (New-TestRoot) 'install root'
+    New-Item -ItemType Directory -Path $root -Force | Out-Null
+    try {
+        . $loadSetup -Path $setupScript -Root $root
+        . $startMocks
+        $script:Started = New-StartedProcess -Id 5151
+        # The port is clear before the start, and the server answers the probe
+        # the wait loop makes after it.
+        $script:HealthPlan = @($false, $true)
+
+        $state = Start-LlamaServer -Key 'secret'
+
+        # The whole command line, built here from the values rather than from
+        # the installer's array, so a changed flag, order or quote fails here.
+        $expected = '-m "{0}" --host 127.0.0.1 --port 8080 --alias llama-rx580 -ngl 99 -c 8192 --api-key-file "{1}" --jinja' -f $modelPath, $keyPath
+        Assert-Equal $expected $script:StartedArgs 'argument string'
+        Assert-Match $modelPath ' ' 'the test model path, which the arguments must quote'
+        Assert-Equal $serverExe $script:StartedFile 'server executable'
+        Assert-Equal 5151 $state.pid 'started pid'
+        Assert-Equal 8080 $state.port 'started port'
+        Assert-Equal 'secret' ($script:CheckedKeys -join ',') 'the key the server was asked to accept'
+        Assert-Equal 0 $script:StopIds.Count 'stopped processes'
+
+        # Success is the one path that records the server as live.
+        Assert-Equal $true (Test-Path -LiteralPath $statePath) 'server.json written'
+        $saved = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+        Assert-Equal 5151 $saved.pid 'saved pid'
+        Assert-Equal $modelPath $saved.model 'saved model'
+    } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'Start-LlamaServer fails with the log tail when the server exits before it is ready' {
+    $root = New-TestRoot
+    try {
+        . $loadSetup -Path $setupScript -Root $root
+        . $startMocks -StartError 'error: failed to load model'
+        $script:Started = New-StartedProcess -Id 6161 -HasExited $true -ExitCode 3
+        New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+
+        $message = ''
+        try {
+            Start-LlamaServer -Key 'secret'
+        } catch {
+            $message = $_.Exception.Message
+        }
+
+        Assert-Match $message 'exited with code 3 before it was ready' 'the exit message'
+        Assert-Match $message 'error: failed to load model' 'the log tail in the message'
+        Assert-Equal 0 $script:StopIds.Count 'stopped processes, since it had already exited'
+        Assert-Equal $false (Test-Path -LiteralPath $statePath) 'server.json'
+        Assert-Match ($script:Notes -join ' ') 'pid 6161' 'the pid, reported before the wait'
+    } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+Test-Case 'Start-LlamaServer stops the server when /health never answers in time' {
+    $root = New-TestRoot
+    try {
+        . $loadSetup -Path $setupScript -Root $root
+        # An empty plan answers no to every probe, so the wait runs out.
+        . $startMocks
+        $script:Started = New-StartedProcess -Id 7171
+        New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+
+        $message = ''
+        try {
+            Start-LlamaServer -Key 'secret'
+        } catch {
+            $message = $_.Exception.Message
+        }
+
+        Assert-Match $message 'did not answer /health within 5 seconds, so it was stopped' 'the timeout message'
+        Assert-Equal 1 $script:StopIds.Count 'stopped processes'
+        Assert-Equal 7171 $script:StopIds[0] 'stopped pid'
+        Assert-Equal $true ($script:HealthPorts.Count -gt 1) 'health checks, so it kept trying'
+        Assert-Equal 8080 $script:HealthPorts[0] 'health check port'
+        Assert-Equal $false (Test-Path -LiteralPath $statePath) 'server.json'
+        Assert-Equal 0 $script:CheckedKeys.Count 'key checks, since the server never got healthy'
     } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
