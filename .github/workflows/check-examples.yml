@@ -59,5 +59,4 @@ jobs:
           ./tests/test-setup-healthy.ps1
           ./tests/test-setup-release.ps1
           ./tests/test-setup-install.ps1
-          ./tests/test-setup-savefile.ps1
           ./tests/test-setup-start.ps1

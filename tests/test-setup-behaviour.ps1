@@ -54,6 +54,14 @@ $quiet = {
     function Write-Note { param([string] $Message) }
 }
 
+# The same, but Write-Note is recorded instead of dropped, for the cases that
+# check which step was reached: the notes say whether a resume was announced
+# and whether the size check had passed before the SHA-256 was compared.
+$recordNotes = {
+    function Write-Step { param([string] $Message) }
+    function Write-Note { param([string] $Message) $script:Notes += $Message }
+}
+
 # For Save-File: records the arguments and appends $script:Chunk to -o, as
 # `curl -C -` does.
 $appendCurl = {
@@ -127,6 +135,13 @@ function Assert-Null {
 function Assert-True {
     param([bool] $Condition, [string] $What)
     if (-not $Condition) { throw $What }
+}
+
+function Assert-Match {
+    param($Value, [string] $Pattern, [string] $What)
+    if ([string] $Value -notmatch $Pattern) {
+        throw ('{0}: expected [{1}] to match [{2}]' -f $What, $Value, $Pattern)
+    }
 }
 
 function Assert-Throws {
@@ -273,8 +288,9 @@ Test-Case 'Save-File resumes a partial download' {
     $root = New-TestRoot
     try {
         . $loadSetup -Path $setupScript -Root $root
-        . $quiet
+        . $recordNotes
         . $appendCurl
+        $script:Notes = @()
         $script:Chunk = [Text.Encoding]::UTF8.GetBytes('bytes')
         $target = Join-Path $root 'model.gguf'
         [IO.File]::WriteAllBytes($target + '.part', [Text.Encoding]::UTF8.GetBytes('model '))
@@ -282,6 +298,11 @@ Test-Case 'Save-File resumes a partial download' {
         Assert-True ($script:LastArguments -contains '-C') 'the resume flag was not passed'
         Assert-True ($script:LastArguments -contains '-') 'the resume offset was not passed'
         Assert-Equal 11 (Get-Item -LiteralPath $target).Length 'size'
+        # The bytes that were already on disk are still in the finished file, so
+        # the partial was resumed and not replaced, and nothing is left behind.
+        Assert-Equal 'model bytes' ([Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($target))) 'the finished file, so the partial was resumed rather than replaced'
+        Assert-True (-not (Test-Path -LiteralPath ($target + '.part'))) 'the partial file was left behind'
+        Assert-Match ($script:Notes -join ' ') 'resuming the partial download' 'the resume note'
     } finally { Remove-TestRoot $root }
 }
 
@@ -305,14 +326,16 @@ Test-Case 'Save-File deletes a download that fails its SHA-256' {
     $root = New-TestRoot
     try {
         . $loadSetup -Path $setupScript -Root $root
-        . $quiet
+        . $recordNotes
         . $appendCurl
+        $script:Notes = @()
         $script:Chunk = [Text.Encoding]::UTF8.GetBytes('abc')
         $target = Join-Path $root 'model.gguf'
         $wrong = Get-Sha256Hex ([Text.Encoding]::UTF8.GetBytes('abd'))
         Assert-Throws -What 'a corrupt download' -Pattern 'SHA-256' -Body {
             Save-File -Uri 'https://example.invalid/m.gguf' -Path $target -ExpectedSize 3 -ExpectedSha256 $wrong
         }
+        Assert-Match ($script:Notes -join ' ') 'verifying the SHA-256' 'the verify note, so the size check passed first'
         Assert-True (-not (Test-Path -LiteralPath $target)) 'the corrupt download was moved into place'
         Assert-True (-not (Test-Path -LiteralPath ($target + '.part'))) 'the corrupt partial was kept'
     } finally { Remove-TestRoot $root }
@@ -329,6 +352,8 @@ Test-Case 'Save-File accepts a download whose SHA-256 matches' {
         $expected = Get-Sha256Hex $script:Chunk
         Save-File -Uri 'https://example.invalid/m.gguf' -Path $target -ExpectedSize $script:Chunk.Length -ExpectedSha256 $expected
         Assert-True (Test-Path -LiteralPath $target) 'the verified download was not moved into place'
+        Assert-Equal 'model bytes' ([Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($target))) 'the verified contents'
+        Assert-True (-not (Test-Path -LiteralPath ($target + '.part'))) 'the verified partial was left behind'
     } finally { Remove-TestRoot $root }
 }
 
